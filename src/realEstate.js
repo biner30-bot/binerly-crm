@@ -469,7 +469,12 @@ export function parseListingText(raw) {
   );
   if (locationLine) {
     const [city, district, neighborhood] = locationLine.split(" / ").map((s) => s.trim());
-    Object.assign(result, { city, district, neighborhood });
+    // "Kazımdirik Mh." -> "Kazımdirik": resmi mahalle listesi ve harita araması ekli adı tanımıyor.
+    Object.assign(result, {
+      city,
+      district,
+      neighborhood: neighborhood.replace(/\s+(Mah\.?|Mahallesi|Mh\.?)$/iu, "").trim(),
+    });
   }
 
   const typeSource = values.listingType || lines.find((l) => l.startsWith("Emlak / ")) || "";

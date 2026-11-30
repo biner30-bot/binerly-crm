@@ -41,6 +41,12 @@ async function nominatim(q) {
   }
 }
 
+export const stripMahalleSuffix = (s) =>
+  String(s || "")
+    .trim()
+    .replace(/\s+(Mah\.?|Mahallesi|Mh\.?)$/iu, "")
+    .trim();
+
 // "518 sk", "518. Sok." -> "518. Sokak" (OSM'deki yazım); "Cad."/"Blv." benzer.
 export function normalizeStreet(raw) {
   return String(raw || "")
@@ -57,7 +63,10 @@ export function normalizeStreet(raw) {
 export async function geocodeArea({ street, neighborhood, district, city }) {
   if (!district && !neighborhood) return null;
   const join = (...parts) => [...parts, "Türkiye"].filter(Boolean).join(", ");
-  const mah = neighborhood && `${neighborhood} Mahallesi`;
+  // Sahibinden'den gelen "Kazımdirik Mh." -> "Kazımdirik Mh. Mahallesi" aranıyordu:
+  // Nominatim bulamıyor, harita ilçeye (Muradiye'de OSB'ye) gidiyordu.
+  const bare = stripMahalleSuffix(neighborhood);
+  const mah = bare && `${bare} Mahallesi`;
   const st = normalizeStreet(street);
   if (st) {
     const hit =
