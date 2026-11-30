@@ -135,10 +135,17 @@ function computeOrderRhythmAlerts(deals, customers) {
   return alerts.sort((a, b) => b.daysSinceLast / b.typicalInterval - a.daysSinceLast / a.typicalInterval);
 }
 
-function computeStuckDeals(deals) {
+// Randevusu ileride olan kayıt "bekliyor" sayılmaz - açılış tarihi eski olsa da
+// takip edilecek bir şey yok (güzellikte "Randevu planlandı 7 gündür" yanlış alarmı).
+function computeStuckDeals(deals, appointmentDateTimeKey) {
   const now = Date.now();
+  const hasUpcomingAppointment = (d) => {
+    if (!appointmentDateTimeKey) return false;
+    const t = parseAppointmentDateTime(d.customFields?.[appointmentDateTimeKey]);
+    return !!t && !isNaN(t.getTime()) && t.getTime() > now;
+  };
   return deals
-    .filter((d) => d.stage !== "kazanildi" && d.stage !== "kaybedildi" && d.createdAt)
+    .filter((d) => d.stage !== "kazanildi" && d.stage !== "kaybedildi" && d.createdAt && !hasUpcomingAppointment(d))
     .map((d) => ({ deal: d, daysOpen: Math.floor((now - new Date(d.createdAt).getTime()) / 86400000) }))
     .filter((x) => x.daysOpen >= STUCK_DEAL_DAYS_THRESHOLD)
     .sort((a, b) => b.daysOpen - a.daysOpen);
@@ -5771,7 +5778,7 @@ export default function App() {
     return s.isBreached || s.isApproaching;
   });
   const orderRhythmAlerts = computeOrderRhythmAlerts(deals, customers);
-  const stuckDeals = computeStuckDeals(deals);
+  const stuckDeals = computeStuckDeals(deals, appointmentDateTimeKey);
   // Randevu sektörlerinde (Güzellik & Bakım, Sağlık/Klinik) bir randevu iptal/
   // gelmeme ile boşaldığında — o saat hâlâ ileride olduğu sürece (geçmiş bir
   // no-show'u "boşalan saat" olarak göstermenin anlamı yok) — Pano'da bilgi
