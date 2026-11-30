@@ -16,6 +16,7 @@ import { CustomerForm, CustomerDetail, CampaignModal, ACTIVITY_TYPES, CustomersT
 import { AskBubble, AskDock } from "./AskWidget";
 import Pano from "./Pano";
 import { computeCallList } from "./CallList";
+import { KnowledgeBase } from "./KnowledgeBase";
 import Finance, { rowToCompanyExpense } from "./Finance";
 import { rowToChannelCredential, rowToChannelMessage } from "./Messages";
 import Support, {
@@ -4433,12 +4434,13 @@ export default function App() {
       updated_at: new Date().toISOString(),
     };
     const { data, error } = await supabase.from("kb_articles").upsert(row).select().single();
-    if (error) { notify(`Makale kaydedilemedi: ${error.message}`); return; }
+    if (error) { notify(`Makale kaydedilemedi: ${error.message}`); return false; }
     const article = rowToKbArticle(data);
     setKbArticles((prev) =>
       prev.some((x) => x.id === article.id) ? prev.map((x) => (x.id === article.id ? article : x)) : [...prev, article]
     );
     logAction("kb_articles", article.id, isNew ? "created" : "updated", `${article.title} ${isNew ? "oluşturuldu" : "güncellendi"}`);
+    return article;
   };
 
   const deleteKbArticle = async (id) => {
@@ -6291,6 +6293,8 @@ export default function App() {
           { id: "mesajlar", label: "Mesajlar", icon: "ti-message-2" },
           ...(supportsGroupClasses(companySettings?.sector) ? [{ id: "dersler", label: "Dersler", icon: "ti-calendar-time" }] : []),
           ...(!isRealEstate ? [{ id: "destek", label: "Destek", icon: "ti-headset" }] : []),
+          // Emlakta Destek gizli; Bilgi Bankası (rehberler + ofis notları) kendi sekmesinde.
+          ...(isRealEstate ? [{ id: "bilgi", label: "Bilgi Bankası", icon: "ti-book" }] : []),
         ].map((t) => (
           <button
             key={t.id}
@@ -6807,6 +6811,15 @@ export default function App() {
           onSave={upsertTask}
           onDelete={deleteTask}
           onToggleComplete={toggleTaskComplete}
+        />
+      )}
+
+      {tab === "bilgi" && isRealEstate && (
+        <KnowledgeBase
+          kbArticles={kbArticles}
+          onSaveKbArticle={upsertKbArticle}
+          onDeleteKbArticle={deleteKbArticle}
+          notify={notify}
         />
       )}
 

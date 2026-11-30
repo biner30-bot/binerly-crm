@@ -1639,7 +1639,7 @@ function KbList({
   );
 }
 
-function KbArticleForm({ initial, onSave, onCancel, sector }) {
+export function KbArticleForm({ initial, onSave, onCancel, sector }) {
   const [title, setTitle] = useState(initial?.title || "");
   const [category, setCategory] = useState(initial?.category || "");
   const [content, setContent] = useState(initial?.content || "");
