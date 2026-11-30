@@ -1760,6 +1760,7 @@ export default function App() {
   const [officeDocs, setOfficeDocs] = useState([]);
   const [officeDemand, setOfficeDemand] = useState([]);
   const [portfolioPrefill, setPortfolioPrefill] = useState(null);
+  const [ownerReportRequest, setOwnerReportRequest] = useState(null);
   // Portföy adayları (Sahibinden'den aracısız satanlar) - kişiye özel.
   const [prospects, setProspects] = useState([]);
   const [marketIndex, setMarketIndex] = useState([]);
@@ -6434,6 +6435,7 @@ export default function App() {
           unservedBuyers={unservedBuyers}
           callList={callList}
           onLogCall={logCallFromList}
+          onOwnerReport={(propertyId) => { setOwnerReportRequest(propertyId); setTab("portfoy"); }}
           onForwardOffers={async (ids) => {
             // İletmek için mal sahibiyle konuşulmuştur: geçmişe yazılır, son temas güncellenir.
             for (const id of ids) {
@@ -6689,6 +6691,11 @@ export default function App() {
           onSaveValuation={saveValuation}
           prefillRequest={portfolioPrefill}
           onPrefillConsumed={() => setPortfolioPrefill(null)}
+          ownerReportRequest={ownerReportRequest}
+          onOwnerReportRequestConsumed={() => setOwnerReportRequest(null)}
+          onOwnerReportSent={(p) => {
+            if (p?.ownerCustomerId) addActivity({ customerId: p.ownerCustomerId, type: "note", content: `Mal sahibi raporu WhatsApp'tan gönderildi - ${p.title}` });
+          }}
           onDeleteWetSigned={deleteShowingWetSigned}
           onFindMatches={(p) => findPropertyMatches(p)}
           onShowListingText={(p) => setListingTextDeal(propertyAsListingDeal(p))}

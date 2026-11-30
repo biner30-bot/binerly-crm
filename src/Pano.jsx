@@ -129,6 +129,7 @@ export default function Pano({
   callList = null,
   onLogCall,
   onForwardOffers,
+  onOwnerReport,
   membershipAlerts,
   churnAlerts,
   waitlistFillableAlerts,
@@ -709,6 +710,7 @@ export default function Pano({
           list={callList}
           onLogCall={onLogCall}
           onForwardOffers={onForwardOffers}
+          onOwnerReport={onOwnerReport}
           onOpenCustomer={setViewingCustomer}
         />
       )}

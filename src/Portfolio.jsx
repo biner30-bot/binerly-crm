@@ -270,6 +270,9 @@ export function Portfolio({
   onSaveValuation,
   prefillRequest,
   onPrefillConsumed,
+  ownerReportRequest = null,
+  onOwnerReportRequestConsumed,
+  onOwnerReportSent,
   office = null,
   officeProperties = [],
   officePhotos = [],
@@ -291,6 +294,14 @@ export function Portfolio({
   const [freeValuation, setFreeValuation] = useState(false);
   const [packageFor, setPackageFor] = useState(null);
   const [ownerReportFor, setOwnerReportFor] = useState(null);
+  const [ownerReportPeriod, setOwnerReportPeriod] = useState("30");
+  // Pano arama listesindeki "Rapor gönder": haftalık bilgilendirme, son 7 gün.
+  useEffect(() => {
+    if (!ownerReportRequest) return;
+    setOwnerReportPeriod("7");
+    setOwnerReportFor(ownerReportRequest);
+    onOwnerReportRequestConsumed?.();
+  }, [ownerReportRequest, onOwnerReportRequestConsumed]);
   const ownerReportProperty = ownerReportFor
     ? properties.find((p) => p.id === ownerReportFor)
     : null;
@@ -683,7 +694,14 @@ export function Portfolio({
             onShowCosts={editing.id ? () => setCostsFor(latestEditing) : null}
             onShowValuation={editing.id ? () => setValuationFor(editing.id) : null}
             onShowPackage={editing.id ? () => setPackageFor(editing.id) : null}
-            onShowOwnerReport={editing.id ? () => setOwnerReportFor(editing.id) : null}
+            onShowOwnerReport={
+              editing.id
+                ? () => {
+                    setOwnerReportPeriod("30");
+                    setOwnerReportFor(editing.id);
+                  }
+                : null
+            }
           />
         </Modal>
       )}
@@ -749,6 +767,8 @@ export function Portfolio({
             agentPhone={agentFor(ownerReportProperty).phone || companySettings?.phone || ""}
             companyName={companySettings?.companyName || ""}
             notify={notify}
+            initialPeriod={ownerReportPeriod}
+            onSent={() => onOwnerReportSent?.(ownerReportProperty)}
           />
         </Modal>
       )}

@@ -101,8 +101,10 @@ export function OwnerReport({
   agentPhone = "",
   companyName,
   notify,
+  initialPeriod = "30",
+  onSent,
 }) {
-  const [periodId, setPeriodId] = useState("30");
+  const [periodId, setPeriodId] = useState(initialPeriod);
   const period = PERIODS.find((x) => x.id === periodId);
   const region = useMemo(
     () =>
@@ -167,6 +169,7 @@ export function OwnerReport({
             href={`https://wa.me/${wa}?text=${encodeURIComponent(text)}`}
             target="_blank"
             rel="noopener noreferrer"
+            onClick={() => onSent?.()}
             style={{
               display: "inline-flex",
               alignItems: "center",

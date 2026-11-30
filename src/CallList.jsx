@@ -38,11 +38,13 @@ export function computeCallList({
       priority,
       taskIds: [],
       forwardOfferIds: [],
+      reportProperties: [],
     };
     row.reasons.push(reason);
     row.priority = Math.min(row.priority, priority);
     if (extra.taskId) row.taskIds.push(extra.taskId);
     if (extra.forwardOfferId) row.forwardOfferIds.push(extra.forwardOfferId);
+    if (extra.reportProperties) row.reportProperties.push(...extra.reportProperties);
     rows.set(customer.id, row);
   };
   const myOpenCallTasks = tasks.filter(
@@ -116,8 +118,9 @@ export function computeCallList({
     if (d != null && d >= OWNER_DAYS)
       add(
         c,
-        `Mal sahibi: ${d} gündür bilgi verilmedi - ${props.map((p) => p.title).join(", ")}`,
+        `Mal sahibi: ${d} gündür bilgi verilmedi, haftalık raporu gönderin - ${props.map((p) => p.title).join(", ")}`,
         1,
+        { reportProperties: props.map((p) => ({ id: p.id, title: p.title })) },
       );
   }
 
@@ -146,7 +149,7 @@ const PRIORITY_TONE = ["danger", "warning", "accent"];
 const PRIORITY_LABEL = ["Öncelikli", "Mal sahibi", "Alıcı"];
 const VISIBLE = 6;
 
-export function TodayCalls({ list, onLogCall, onForwardOffers, onOpenCustomer }) {
+export function TodayCalls({ list, onLogCall, onForwardOffers, onOwnerReport, onOpenCustomer }) {
   const [expanded, setExpanded] = useState(false);
   const [callFor, setCallFor] = useState(null);
   const shown = expanded ? list : list.slice(0, VISIBLE);
@@ -224,7 +227,7 @@ export function TodayCalls({ list, onLogCall, onForwardOffers, onOpenCustomer })
                     </div>
                   ))}
                 </div>
-                <div style={{ display: "flex", gap: 6 }}>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                   {tel ? (
                     <a
                       href={`tel:${tel}`}
@@ -242,6 +245,19 @@ export function TodayCalls({ list, onLogCall, onForwardOffers, onOpenCustomer })
                   ) : (
                     <span style={{ fontSize: 12, color: "var(--text-muted)" }}>Telefon yok</span>
                   )}
+                  {onOwnerReport &&
+                    row.reportProperties.map((p, i) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        style={{ fontSize: 12.5 }}
+                        title={p.title}
+                        onClick={() => onOwnerReport(p.id)}
+                      >
+                        Rapor gönder
+                        {row.reportProperties.length > 1 ? ` (${i + 1})` : ""}
+                      </button>
+                    ))}
                   {row.forwardOfferIds.length > 0 && onForwardOffers && (
                     <button
                       type="button"
