@@ -4023,7 +4023,10 @@ export default function CustomerPortal() {
         setLoading(false);
       }
     })();
-  }, [session]);
+    // Kullanıcı değişince yükle: belirteç tazelemesi (sekmeye dönüş) yeni session
+    // nesnesi verir, [session]'a bağlıyken portal her dönüşte baştan yükleniyordu.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.user?.id]);
 
   const createTicket = async ({ customerId, subject, description }) => {
     const row = customerRows.find((c) => c.id === customerId);

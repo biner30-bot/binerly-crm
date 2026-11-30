@@ -455,6 +455,21 @@ function rowToBuyerListing(r) {
   };
 }
 
+const LOGIN_LOGGED_KEY = "binerly_login_logged";
+// true dönerse bu kullanıcı için giriş henüz loglanmamış demektir (ve işaretlenir).
+function markLoginLogged(userId) {
+  try {
+    if (localStorage.getItem(LOGIN_LOGGED_KEY) === userId) return false;
+    localStorage.setItem(LOGIN_LOGGED_KEY, userId);
+  } catch {
+    // depolama kapalıysa her SIGNED_IN loglanır - eski davranış
+  }
+  return true;
+}
+function clearLoginLogged() {
+  try { localStorage.removeItem(LOGIN_LOGGED_KEY); } catch { /* depolama kapalı */ }
+}
+
 function rowToOffer(r) {
   return {
     id: r.id,
@@ -1802,9 +1817,11 @@ export default function App() {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, s) => {
       setSession(s);
-      if (event === "SIGNED_OUT") clearSessionTimer();
+      if (event === "SIGNED_OUT") { clearSessionTimer(); clearLoginLogged(); }
       if (event === "PASSWORD_RECOVERY") setShowPasswordRecovery(true);
-      if (event === "SIGNED_IN") {
+      // supabase-js sekmeye dönüşte de SIGNED_IN yayıyor; 5651 giriş kaydı her
+      // dönüşte tekrar yazılıyordu (3 günde 45 giriş / 5 çıkış). Çıkışa kadar bir kez.
+      if (event === "SIGNED_IN" && s?.user && markLoginLogged(s.user.id)) {
         supabase.functions.invoke("log-client-event", { body: { action: "login" } }).catch(() => {});
       }
     });
@@ -1948,7 +1965,11 @@ export default function App() {
       );
       setLoading(false);
     });
-  }, [session]);
+    // Sadece kullanıcı değişince: sekmeye dönünce Supabase belirteci tazeleyip
+    // YENİ session nesnesi veriyor - [session]'a bağlıyken her dönüşte bütün
+    // veri baştan yükleniyor, "Yükleniyor…" ekranında kalınıyordu.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.user?.id]);
 
   // Müşteri kendi onay linkinden öderse, kayıt KOBİ'nin oturumundan bağımsız
   // (service-role, webhook) bir yoldan yazılıyor — sayfa yenilenmeden bunu
