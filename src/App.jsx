@@ -453,6 +453,23 @@ function rowToBuyerListing(r) {
   };
 }
 
+function rowToOffer(r) {
+  return {
+    id: r.id,
+    propertyId: r.property_id,
+    customerId: r.customer_id || null,
+    buyerLabel: r.buyer_label || "",
+    amount: Number(r.amount),
+    status: r.status,
+    counterAmount: r.counter_amount != null ? Number(r.counter_amount) : null,
+    note: r.note || "",
+    offeredAt: r.offered_at,
+    respondedAt: r.responded_at || null,
+    createdBy: r.created_by,
+    createdAt: r.created_at,
+  };
+}
+
 function rowToShowing(r) {
   return {
     id: r.id,
@@ -1726,6 +1743,7 @@ export default function App() {
   const [propertyPrivate, setPropertyPrivate] = useState({});
   const [showings, setShowings] = useState([]);
   const [buyerListings, setBuyerListings] = useState([]);
+  const [propertyOffers, setPropertyOffers] = useState([]);
   const [comparables, setComparables] = useState([]);
   const [regionPrices, setRegionPrices] = useState([]);
   // Kayıtlı piyasa analizleri kişiye özel (RLS: created_by) - ekip verisiyle
@@ -1857,7 +1875,8 @@ export default function App() {
       // Sadece son 3 yıl; endeks oranı için bölge fiyatının alındığı ay ve en son ay yeterli.
       supabase.from("market_index").select("series, period, value").gte("period", `${new Date().getFullYear() - 3}-01-01`),
       supabase.from("buyer_listings").select("*").is("deleted_at", null).order("created_at", { ascending: false }),
-    ]).then(([{ data: c }, { data: d }, { data: a }, { data: pay }, { data: exp }, { data: cred }, { data: payCred }, { data: att }, { data: chMsg }, { data: t }, { data: tm }, { data: kb }, { data: cs }, { data: cfd }, { data: pli }, { data: sc }, { data: gc }, { data: gce }, { data: catt }, { data: bh }, { data: ss }, { data: slb }, { data: slr }, { data: ri }, { data: res }, { data: pdft }, { data: dli }, { data: stk }, { data: pii }, { data: gcw }, { data: myMembership }, { data: invites }, { data: tk }, { data: props }, { data: propPriv }, { data: shw }, { data: cmp }, { data: rgp }, { data: mkt }, { data: bls }]) => {
+      supabase.from("property_offers").select("*").is("deleted_at", null).order("offered_at", { ascending: false }),
+    ]).then(([{ data: c }, { data: d }, { data: a }, { data: pay }, { data: exp }, { data: cred }, { data: payCred }, { data: att }, { data: chMsg }, { data: t }, { data: tm }, { data: kb }, { data: cs }, { data: cfd }, { data: pli }, { data: sc }, { data: gc }, { data: gce }, { data: catt }, { data: bh }, { data: ss }, { data: slb }, { data: slr }, { data: ri }, { data: res }, { data: pdft }, { data: dli }, { data: stk }, { data: pii }, { data: gcw }, { data: myMembership }, { data: invites }, { data: tk }, { data: props }, { data: propPriv }, { data: shw }, { data: cmp }, { data: rgp }, { data: mkt }, { data: bls }, { data: offs }]) => {
       // customers/deals/company_settings RLS'i, sahiplik politikasına ek olarak
       // portal kullanıcılarının kendi bağlı oldukları kayıtları görmesine izin
       // veren bir politikayla da "veya" ile birleşiyor (customer_*_view'ların
@@ -1907,6 +1926,7 @@ export default function App() {
       );
       setShowings((shw || []).filter((row) => row.user_id === ownerId).map(rowToShowing));
       setBuyerListings((bls || []).filter((row) => row.user_id === ownerId).map(rowToBuyerListing));
+      setPropertyOffers((offs || []).filter((row) => row.user_id === ownerId).map(rowToOffer));
       setComparables((cmp || []).filter((row) => row.user_id === ownerId).map(rowToComparable));
       // Ofis arkadaşlarının ortak bölge fiyatları ayrıca yüklenir (ofis effect'i) - korunur.
       setRegionPrices((prev) => [
@@ -2589,6 +2609,38 @@ export default function App() {
     setAttachments((prev) => prev.filter((a) => !(a.entityType === "showing_docs" && a.entityId === id)));
     setShowings((prev) => prev.filter((x) => x.id !== id));
     logAction("property_showings", id, "deleted", "Gösterim kaydı çöp kutusuna taşındı");
+  };
+
+  const saveOffer = async (o) => {
+    const row = {
+      id: o.id || uid(),
+      user_id: activeTeamId,
+      property_id: o.propertyId,
+      customer_id: o.customerId || null,
+      buyer_label: o.customerId ? null : String(o.buyerLabel || "").trim() || null,
+      amount: Number(o.amount),
+      status: o.status || "bekliyor",
+      counter_amount: Number(o.counterAmount) || null,
+      note: String(o.note || "").trim() || null,
+      offered_at: o.offeredAt || new Date().toISOString(),
+      responded_at: ["kabul", "ret", "karsi"].includes(o.status) ? o.respondedAt || new Date().toISOString() : null,
+      updated_at: new Date().toISOString(),
+    };
+    const { data, error } = await supabase.from("property_offers").upsert(row).select().single();
+    if (error) { notify(`Kaydedilemedi: ${error.message}`); return false; }
+    const saved = rowToOffer(data);
+    setPropertyOffers((prev) =>
+      [saved, ...prev.filter((x) => x.id !== saved.id)].sort((a, b) => new Date(b.offeredAt) - new Date(a.offeredAt)),
+    );
+    return saved;
+  };
+  const deleteOffer = async (id) => {
+    const { error } = await supabase
+      .from("property_offers")
+      .update({ deleted_at: new Date().toISOString(), deleted_batch_id: uid() })
+      .eq("id", id);
+    if (error) { notify(`Silinemedi: ${error.message}`); return; }
+    setPropertyOffers((prev) => prev.filter((x) => x.id !== id));
   };
 
   const buyerListingRow = (b) => ({
@@ -6590,6 +6642,9 @@ export default function App() {
           companySettings={companySettings}
           onSaveShowing={saveShowing}
           onDeleteShowing={deleteShowing}
+          offers={propertyOffers}
+          onSaveOffer={saveOffer}
+          onDeleteOffer={deleteOffer}
           onCreateConsentLink={createShowingConsentLink}
           currentUserName={session.user.user_metadata?.full_name || ""}
           currentAgent={selfAgent()}
@@ -7749,6 +7804,7 @@ export default function App() {
           onDeleteBuyerListing={deleteBuyerListing}
           agentName={session.user.user_metadata?.full_name || ""}
           onSaveShowing={saveShowing}
+          offers={propertyOffers}
           notify={notify}
           onStartSharedDeal={(listing, fee) => {
             // Önceki yarım "yeni teklif" taslağı ön doldurmayı ezmesin.

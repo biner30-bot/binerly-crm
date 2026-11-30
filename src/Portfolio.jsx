@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { PropertyShowings } from "./Showings";
+import { PropertyOffers, offerSummary } from "./Offers";
 import { CostCalculator } from "./CostCalculator";
 import { Valuation } from "./Valuation";
 import { AutoValuation } from "./AutoValuation";
@@ -247,6 +248,9 @@ export function Portfolio({
   companySettings,
   onSaveShowing,
   onDeleteShowing,
+  offers = [],
+  onSaveOffer,
+  onDeleteOffer,
   onCreateConsentLink,
   onUploadWetSigned,
   onDeleteWetSigned,
@@ -543,6 +547,7 @@ export function Portfolio({
                   owner={customerById.get(p.ownerCustomerId)}
                   coverUrl={coverUrls[photosByProperty[p.id]?.[0]?.storagePath]}
                   photoCount={photosByProperty[p.id]?.length || 0}
+                  offers={offerSummary(offers, p.id)}
                   onClick={() => setEditing(p)}
                 />
               ))}
@@ -644,6 +649,16 @@ export function Portfolio({
                     onUploadWetSigned={onUploadWetSigned}
                     onDeleteWetSigned={onDeleteWetSigned}
                     onDownloadAttachment={onDownloadAttachment}
+                    onQuickAddCustomer={onQuickAddCustomer}
+                    notify={notify}
+                  />
+                  <PropertyOffers
+                    property={latestEditing}
+                    offers={offers}
+                    customers={customers}
+                    showings={showings}
+                    onSave={onSaveOffer}
+                    onDelete={onDeleteOffer}
                     onQuickAddCustomer={onQuickAddCustomer}
                     notify={notify}
                   />
@@ -810,7 +825,16 @@ export function Portfolio({
   );
 }
 
-function PropertyCard({ property: p, owner, agent, readOnly, coverUrl, photoCount, onClick }) {
+function PropertyCard({
+  property: p,
+  owner,
+  agent,
+  readOnly,
+  coverUrl,
+  photoCount,
+  offers,
+  onClick,
+}) {
   const status = propertyStatusMeta(p.status);
   const warnings = readOnly ? [] : propertyWarnings(p);
   const location = [p.neighborhood, p.district, p.city].filter(Boolean).join(", ");
@@ -906,6 +930,17 @@ function PropertyCard({ property: p, owner, agent, readOnly, coverUrl, photoCoun
           <i className="ti ti-user" aria-hidden="true" /> Sorumlu:{" "}
           {agent.displayName || agent.email}
           {agent.phone ? ` · ${agent.phone}` : ""}
+        </span>
+      )}
+      {offers && (offers.accepted || offers.highest) && (
+        <span style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
+          <i className="ti ti-cash" aria-hidden="true" />{" "}
+          {offers.accepted
+            ? `Anlaşıldı: ${formatTL(offers.accepted)}`
+            : `${offers.openCount} açık teklif · en yüksek ${formatTL(offers.highest)}`}
+          {offers.waiting > 0 && (
+            <span style={{ color: "var(--text-warning)" }}> · {offers.waiting} iletilecek</span>
+          )}
         </span>
       )}
       {!readOnly && ["taslak", "aktif", "opsiyonlu"].includes(p.status) && (

@@ -50,6 +50,7 @@ import {
 } from "./realEstate";
 import { CustomerShowings } from "./Showings";
 import { BuyerListings } from "./BuyerListings";
+import { CustomerOffers } from "./Offers";
 
 export const ACTIVITY_TYPES = [
   { id: "note", label: "Not", icon: "ti-note" },
@@ -902,6 +903,7 @@ export function CustomerDetail({
   onStartSharedDeal,
   agentName = "",
   onSaveShowing,
+  offers = [],
   notify,
 }) {
   const [type, setType] = useState("note");
@@ -1154,6 +1156,10 @@ export function CustomerDetail({
         onOpenPortfolio={onOpenPortfolio}
         notify={notify}
       />
+
+      {sector === "emlak" && (
+        <CustomerOffers customerId={customer.id} offers={offers} properties={properties} />
+      )}
 
       {sector === "emlak" && customerSeekingSummary(customer) && (
         <div style={{ marginBottom: 12, fontSize: 13 }}>
