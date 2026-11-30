@@ -19,6 +19,7 @@ import {
   AGE_BANDS,
   AVM_FACTOR_DEFAULTS,
   MIN_NEAR_AGE_LISTINGS,
+  RECOMMENDED_NEAR_AGE_LISTINGS,
   NEAR_AGE_YEARS,
   ageStats,
   aliasFor,
@@ -1420,13 +1421,17 @@ function NeededBands({ region, subjectAge, onSaveRegion }) {
     if (l.ageBand) counts.set(l.ageBand, (counts.get(l.ageBand) || 0) + 1);
   }
   const total = bands.reduce((t, b) => t + (counts.get(b.label) || 0), 0);
-  const ok = total >= MIN_NEAR_AGE_LISTINGS;
+  const ok = total >= RECOMMENDED_NEAR_AGE_LISTINGS;
   return (
     <div style={{ marginTop: 6 }}>
       <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
         <span style={{ color: ok ? "var(--text-success)" : "var(--text-warning)" }}>
           <i className={`ti ${ok ? "ti-circle-check" : "ti-list-check"}`} aria-hidden="true" /> Bu
-          daire ({subjectAge} yaş) için gereken emsal: {total}/{MIN_NEAR_AGE_LISTINGS}
+          daire ({subjectAge} yaş) için gereken emsal: {total}/{RECOMMENDED_NEAR_AGE_LISTINGS}
+          {!ok &&
+            (total >= MIN_NEAR_AGE_LISTINGS
+              ? " - bu sayıyla da hesaplanıyor, emsal arttıkça sonuç daha doğru olur"
+              : ` - en az ${MIN_NEAR_AGE_LISTINGS} ile hesaplanır, ${RECOMMENDED_NEAR_AGE_LISTINGS} ve üzeri daha doğru sonuç verir`)}
         </span>
         {bands.map((b) => {
           const n = counts.get(b.label) || 0;
@@ -1929,7 +1934,7 @@ export function AutoValuation({
     : ageBasis?.subjectAge == null
       ? "Bina yaşını girin - yaş fiyatı en çok belirleyen bilgi."
       : !ageBasis.enough
-        ? `Dairenin yaşına (${ageBasis.subjectAge}) yakın en az ${MIN_NEAR_AGE_LISTINGS} emsal ilan gerekli, şu an ${ageBasis.nearCount} var. Sahibinden'de Bina Yaşı ${AGE_BANDS.filter(
+        ? `Dairenin yaşına (${ageBasis.subjectAge}) yakın en az ${MIN_NEAR_AGE_LISTINGS} emsal ilan gerekli (${RECOMMENDED_NEAR_AGE_LISTINGS} ve üzeri daha doğru sonuç verir), şu an ${ageBasis.nearCount} var. Sahibinden'de Bina Yaşı ${AGE_BANDS.filter(
             (b) =>
               b.label !== "0 (Yapım Aşamasında)" &&
               ageBasis.subjectAge >= b.lo - NEAR_AGE_YEARS &&
@@ -2458,6 +2463,13 @@ export function AutoValuation({
               <p style={{ fontSize: 12, color: "var(--text-success)", margin: "0 0 8px" }}>
                 <i className="ti ti-circle-check" aria-hidden="true" /> Baz fiyat dairenin yaşına
                 yakın {ageBasis.nearCount} emsal ilandan ({ageBasis.bands.join(", ")}) hesaplandı.
+                {ageBasis.nearCount < RECOMMENDED_NEAR_AGE_LISTINGS && (
+                  <span style={{ color: "var(--text-warning)" }}>
+                    {" "}
+                    {RECOMMENDED_NEAR_AGE_LISTINGS} ve üzeri emsal daha doğru sonuç verir - emsal
+                    arttıkça tahmin iyileşir.
+                  </span>
+                )}
               </p>
             )
           )}

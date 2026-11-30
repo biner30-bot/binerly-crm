@@ -241,6 +241,9 @@ export const AGE_BANDS = [
 // aralığın ±NEAR_AGE_YEARS yakınındaysa "yakın" sayılır.
 export const NEAR_AGE_YEARS = 3;
 export const MIN_NEAR_AGE_LISTINGS = 5;
+// Hedef sayı: 5 ile de hesaplanır ama ortanca birkaç uç ilanla kolayca
+// kayar; kullanıcı 15'i "gereken" olarak göstermek istedi.
+export const RECOMMENDED_NEAR_AGE_LISTINGS = 15;
 
 export function nearAgeListings(listings, subjectAge) {
   const a = subjectAge === "" || subjectAge == null ? null : Number(subjectAge);
