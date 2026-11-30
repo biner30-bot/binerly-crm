@@ -40,6 +40,7 @@ import { istanbulToday, staleRegionAlerts } from "./priceEstimate";
 import { authorizationStatus, AUTHORIZATION_NOTICE_DAYS, propertyAsListingDeal, CLOSED_STATUSES, nextRentReviewDate } from "./realEstate";
 import { PDF_TEMPLATES, buildMergeData, renderTemplateBlocks, TemplateGallery, TABLE_ROW_HEIGHT } from "./PdfTemplates";
 import { TemplateEditor } from "./PdfTemplateEditor";
+import { LandingEmlak } from "./LandingEmlak";
 import {
   STAGES,
   SECTOR_PRESETS,
@@ -1245,6 +1246,7 @@ function LandingPage() {
           <div className="landing-nav-links" style={{ display: "flex", gap: 24 }}>
             <a href="#ozellikler" style={navLink}>Hizmetlerimiz</a>
             <a href="#sektorler" style={navLink}>Sektörler</a>
+            <a href="#emlak" style={navLink}>Emlak</a>
             <a href="#neden-binerly" style={navLink}>Neden Binerly?</a>
             <a href="#hakkimizda" style={navLink}>Hakkımızda</a>
             <a href="/blog" style={navLink}>Blog</a>
@@ -1300,6 +1302,10 @@ function LandingPage() {
           <p style={{ fontSize: 13, color: "rgba(255,255,255,0.7)", margin: "6px 0 0" }}>
             💬 Sizi dinliyoruz - talepleriniz doğrultusunda hızla geliştiriyoruz.
           </p>
+          <a href="#emlak" style={{ display: "inline-flex", alignItems: "center", gap: 8, marginTop: 18, padding: "6px 14px 6px 6px", borderRadius: 24, background: "rgba(255,255,255,0.1)", border: "1px solid rgba(255,255,255,0.22)", color: "#fff", fontSize: 13, fontWeight: 600, textDecoration: "none" }}>
+            <span style={{ background: "#be123c", borderRadius: 20, padding: "2px 10px", fontSize: 11.5, fontWeight: 700 }}>Emlak</span>
+            Piyasa analizi, teklif arşivi, bugün aranacaklar <i className="ti ti-arrow-right" aria-hidden="true"></i>
+          </a>
         </div>
 
         <LandingHeroPipeline onDark />
@@ -1412,6 +1418,8 @@ function LandingPage() {
           ))}
         </ScrollReveal>
       </div>
+
+      <LandingEmlak Reveal={ScrollReveal} onRegister={() => setAuthModal("register")} />
 
       {/* Sektörler */}
       <div id="sektorler" style={{ maxWidth: 1100, margin: "0 auto", padding: "1rem 2rem 3rem" }}>
