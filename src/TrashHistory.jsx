@@ -16,6 +16,8 @@ export const TRASH_TABLE_LABELS = {
   tasks: "Görev",
   properties: "Portföy",
   property_showings: "Gösterim",
+  buyer_listings: "Dışarıda bulunan ev",
+  property_offers: "Portföy teklifi",
 };
 
 export function TrashHistoryModal({
@@ -56,6 +58,8 @@ export function TrashHistoryModal({
       { data: tk },
       { data: props },
       { data: shw },
+      { data: bl },
+      { data: po },
     ] = await Promise.all([
       supabase
         .from("customers")
@@ -102,6 +106,14 @@ export function TrashHistoryModal({
         .from("property_showings")
         .select("id,user_id,shown_at,deleted_at,deleted_batch_id")
         .not("deleted_at", "is", null),
+      supabase
+        .from("buyer_listings")
+        .select("id,title,user_id,deleted_at,deleted_batch_id")
+        .not("deleted_at", "is", null),
+      supabase
+        .from("property_offers")
+        .select("id,amount,user_id,deleted_at,deleted_batch_id")
+        .not("deleted_at", "is", null),
     ]);
 
     // RLS politikaları "(user_id = auth.uid()) OR (user_id IN my_team_ids())" ile
@@ -146,6 +158,12 @@ export function TrashHistoryModal({
           label: `${new Date(r.shown_at).toLocaleDateString("tr-TR")} tarihli gösterim`,
           ...r,
         })),
+      ...(bl || [])
+        .filter((r) => r.user_id === activeTeamId)
+        .map((r) => ({ table: "buyer_listings", label: r.title, ...r })),
+      ...(po || [])
+        .filter((r) => r.user_id === activeTeamId)
+        .map((r) => ({ table: "property_offers", label: `${formatTL(r.amount)} teklif`, ...r })),
     ];
 
     const groups = {};

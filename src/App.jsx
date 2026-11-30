@@ -4496,6 +4496,8 @@ export default function App() {
       { name: "tasks", setter: setTasks, map: rowToTask, label: (r) => r.title },
       { name: "properties", setter: setProperties, map: rowToProperty, label: (r) => r.title },
       { name: "property_showings", setter: setShowings, map: rowToShowing, label: () => "Gösterim kaydı" },
+      { name: "buyer_listings", setter: setBuyerListings, map: rowToBuyerListing, label: (r) => r.title },
+      { name: "property_offers", setter: setPropertyOffers, map: rowToOffer, label: (r) => `${formatTL(r.amount)} teklif` },
     ];
     let anyError = null;
     let restoredTicketIds = [];
@@ -4573,7 +4575,7 @@ export default function App() {
       setComparables((prev) => prev.filter((c) => !propIds.includes(c.propertyId)));
     }
 
-    for (const table of ["kb_articles", "group_classes", "tasks", "properties", "property_showings"]) {
+    for (const table of ["kb_articles", "group_classes", "tasks", "property_offers", "properties", "property_showings", "buyer_listings"]) {
       const { data, error } = await supabase.from(table).delete().eq("deleted_batch_id", batchId).select();
       if (error) skipped.push(`${TRASH_TABLE_LABELS[table]}: ${error.message}`); else deletedCount += data?.length || 0;
     }
