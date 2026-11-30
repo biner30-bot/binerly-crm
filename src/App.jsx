@@ -15,6 +15,7 @@ import { AppointmentRequestsPanel } from "./AppointmentRequests";
 import { CustomerForm, CustomerDetail, CampaignModal, ACTIVITY_TYPES, CustomersTab, hasOwnPropertyMatch } from "./Customers";
 import { AskBubble, AskDock } from "./AskWidget";
 import Pano from "./Pano";
+import { computeCallList } from "./CallList";
 import Finance, { rowToCompanyExpense } from "./Finance";
 import { rowToChannelCredential, rowToChannelMessage } from "./Messages";
 import Support, {
@@ -465,6 +466,7 @@ function rowToOffer(r) {
     note: r.note || "",
     offeredAt: r.offered_at,
     respondedAt: r.responded_at || null,
+    updatedAt: r.updated_at,
     createdBy: r.created_by,
     createdAt: r.created_at,
   };
@@ -3116,6 +3118,15 @@ export default function App() {
       notify("Arama kaydedildi.", "success");
     }
     return true;
+  };
+  // Pano arama listesinden: arama kaydı + listeye sebep olan "tekrar ara"
+  // görevleri kapanır (yoksa yarın yine listede çıkardı).
+  const logCallFromList = async (c, entry, taskIds = []) => {
+    for (const id of taskIds) {
+      const t = tasks.find((x) => x.id === id);
+      if (t && !t.completedAt) await toggleTaskComplete(id);
+    }
+    return quickCallCustomer(c, entry);
   };
   const createPropertyFromProspect = (p) => {
     const band = (p.ageBand || "").match(/^(\d+)/);
@@ -5991,6 +6002,9 @@ export default function App() {
         })
         .sort((a, b) => (["Hemen", "1-3 ay"].includes(b.customFields?.talep_aciliyet) ? 1 : 0) - (["Hemen", "1-3 ay"].includes(a.customFields?.talep_aciliyet) ? 1 : 0))
     : [];
+  const callList = isRealEstate
+    ? computeCallList({ customers, properties, offers: propertyOffers, tasks, currentUserId: session?.user?.id, today: istanbulToday() })
+    : null;
   const membershipAlerts = computeMembershipAlerts(deals, customers);
   const churnAlerts = supportsGroupClasses(companySettings?.sector) ? computeAttendanceChurnRisk(customers, deals, groupClassEnrollments, classAttendance) : [];
   // Bir üye kendi portalından iptal edip yer açtığında (personel tarafından
@@ -6418,6 +6432,18 @@ export default function App() {
           regionStaleAlerts={regionStaleAlerts}
           newPropertyMatchAlerts={newPropertyMatchAlerts}
           unservedBuyers={unservedBuyers}
+          callList={callList}
+          onLogCall={logCallFromList}
+          onForwardOffers={async (ids) => {
+            // İletmek için mal sahibiyle konuşulmuştur: geçmişe yazılır, son temas güncellenir.
+            for (const id of ids) {
+              const o = propertyOffers.find((x) => x.id === id);
+              if (!o || !(await saveOffer({ ...o, status: "iletildi" }))) continue;
+              const p = properties.find((x) => x.id === o.propertyId);
+              if (p?.ownerCustomerId) await addActivity({ customerId: p.ownerCustomerId, type: "call", content: `Teklif iletildi: ${formatTL(o.amount)} - ${p.title}` });
+            }
+            notify("Teklif iletildi olarak işaretlendi. Mal sahibinin cevabını portföyden işaretleyin.", "success");
+          }}
           membershipAlerts={membershipAlerts}
           churnAlerts={churnAlerts}
           waitlistFillableAlerts={waitlistFillableAlerts}

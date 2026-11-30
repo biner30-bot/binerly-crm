@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { TodayCalls } from "./CallList";
 import {
   Badge,
   MetricCard,
@@ -125,6 +126,9 @@ export default function Pano({
   regionStaleAlerts = [],
   newPropertyMatchAlerts = [],
   unservedBuyers = [],
+  callList = null,
+  onLogCall,
+  onForwardOffers,
   membershipAlerts,
   churnAlerts,
   waitlistFillableAlerts,
@@ -699,6 +703,14 @@ export default function Pano({
             ))}
           </div>
         </div>
+      )}
+      {callList && (
+        <TodayCalls
+          list={callList}
+          onLogCall={onLogCall}
+          onForwardOffers={onForwardOffers}
+          onOpenCustomer={setViewingCustomer}
+        />
       )}
       <div
         style={{

@@ -2581,7 +2581,7 @@ const FOLLOW_UPS = [
   { days: 30, label: "1 ay sonra ara" },
 ];
 
-function QuickCallModal({ customer, onClose, onSave }) {
+export function QuickCallModal({ customer, onClose, onSave }) {
   const [outcome, setOutcome] = useState("gorustum");
   const [followDays, setFollowDays] = useState(0);
   const [note, setNote] = useState("");
