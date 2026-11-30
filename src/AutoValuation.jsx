@@ -61,6 +61,86 @@ const box = {
   marginBottom: 12,
 };
 const fmtUnit = (n) => `${new Intl.NumberFormat("tr-TR").format(Math.round(n))} TL/m²`;
+
+function SectionHead({ num, icon, title, children }) {
+  return (
+    <div className="val-section-head">
+      <span className="val-step">{num}</span>
+      <i className={`ti ${icon}`} aria-hidden="true" />
+      <span className="val-section-title">{title}</span>
+      {children && <span style={{ marginLeft: "auto" }}>{children}</span>}
+    </div>
+  );
+}
+
+// Üç değer + aralık bandı: işaret piyasa değerinin düşük-üst arasındaki yeri.
+function ValueBand({ value, unit }) {
+  const span = value.high - value.low;
+  const pos = span > 0 ? ((value.mid - value.low) / span) * 100 : 50;
+  return (
+    <div className="val-band">
+      <div className="val-band-tiles">
+        <div className="val-band-tile">
+          <span>Hızlı satış</span>
+          <b>{formatTL(value.low)}</b>
+          <small>kısa sürede alıcı bulur</small>
+        </div>
+        <div className="val-band-tile is-mid">
+          <span>Piyasa değeri</span>
+          <b>{formatTL(value.mid)}</b>
+          <small>{fmtUnit(unit)}</small>
+        </div>
+        <div className="val-band-tile">
+          <span>Üst fiyat</span>
+          <b>{formatTL(value.high)}</b>
+          <small>pazarlama süresi uzar</small>
+        </div>
+      </div>
+      <div className="val-band-track" aria-hidden="true">
+        <span style={{ left: `${Math.min(96, Math.max(4, pos))}%` }} />
+      </div>
+    </div>
+  );
+}
+
+// Düzeltmeler ortadan iki yana çubuk: sağ artı, sol eksi; en büyük mutlak
+// değer tam genişlik.
+function AdjustmentBars({ adjustments, totalPercent }) {
+  const max = Math.max(1, ...adjustments.map((a) => Math.abs(a.percent)));
+  return (
+    <div className="val-adj">
+      {adjustments.map((a) => {
+        const w = (Math.abs(a.percent) / max) * 100;
+        const pos = a.percent > 0;
+        return (
+          <div key={a.label} className="val-adj-row">
+            <span className="val-adj-label">{a.label}</span>
+            <span className="val-adj-bar">
+              <span className="val-adj-half">
+                {!pos && <i className="is-neg" style={{ width: `${w}%` }} />}
+              </span>
+              <span className="val-adj-half">
+                {pos && <i className="is-pos" style={{ width: `${w}%` }} />}
+              </span>
+            </span>
+            <span className={`val-adj-pct ${pos ? "is-pos" : "is-neg"}`}>
+              {pos ? "+" : ""}
+              {a.percent}%
+            </span>
+          </div>
+        );
+      })}
+      <div className="val-adj-row is-total">
+        <span className="val-adj-label">Toplam düzeltme</span>
+        <span />
+        <span className="val-adj-pct">
+          {totalPercent > 0 ? "+" : ""}
+          {Math.round(totalPercent * 10) / 10}%
+        </span>
+      </div>
+    </div>
+  );
+}
 const fmtDate = (d) =>
   d ? new Date(`${String(d).slice(0, 10)}T00:00:00`).toLocaleDateString("tr-TR") : "";
 const daysSince = (d) => (d ? Math.floor((Date.now() - new Date(`${d}T00:00:00`)) / 86400000) : 0);
@@ -472,7 +552,7 @@ function AddressSection({ s, setS, hasPropertyPhoto, notify, focus, top }) {
       {/* Konumla ilgili her şey tek yerde: arama -> il/ilçe/mahalle (fiyat için
           gerekli) -> harita -> isteğe bağlı adres ayrıntıları (rapor/harita için;
           danışmanlar ada/parseli zorunlu sanıyordu). */}
-      <p style={{ fontSize: 13, fontWeight: 600, margin: "0 0 8px" }}>Konum</p>
+      <SectionHead num={1} icon="ti-map-pin" title="Konum" />
       {top}
       <div
         style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 12.5 }}
@@ -2009,7 +2089,7 @@ export function AutoValuation({
         }
       />
       <div style={box}>
-        <p style={{ fontSize: 13, fontWeight: 600, margin: "0 0 8px" }}>Daire</p>
+        <SectionHead num={2} icon="ti-building" title="Daire" />
         <SubjectForm
           s={s}
           setS={setS}
@@ -2124,7 +2204,7 @@ export function AutoValuation({
 
       <div style={box}>
         <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-          <p style={{ fontSize: 13, fontWeight: 600, margin: 0 }}>Bölge fiyatı</p>
+          <SectionHead num={3} icon="ti-chart-dots-3" title="Bölge fiyatı" />
           <button type="button" style={{ fontSize: 12 }} onClick={() => setPasteOpen((v) => !v)}>
             <i className="ti ti-clipboard-text" aria-hidden="true" />{" "}
             {saleRegion ? "Güncelle / sayfa ekle" : "İlan sonuçlarını yapıştır"}
@@ -2382,7 +2462,8 @@ export function AutoValuation({
       {result.error ? (
         <p style={{ fontSize: 13, color: "var(--text-warning)" }}>{result.error}</p>
       ) : (
-        <div style={{ ...box, borderWidth: 1 }}>
+        <div className="val-result" style={{ ...box, borderWidth: 1 }}>
+          <SectionHead num={4} icon="ti-report-money" title="Sonuç" />
           {!live && valuation && (useSnapshot || liveDiffers) && (
             <div
               style={{
@@ -2473,31 +2554,7 @@ export function AutoValuation({
               </p>
             )
           )}
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            {[
-              ["Hızlı satış", result.value.low, "kısa sürede alıcı bulur"],
-              ["Piyasa değeri", result.value.mid, fmtUnit(result.unit)],
-              ["Üst fiyat", result.value.high, "pazarlama süresi uzar"],
-            ].map(([label, v, sub]) => (
-              <div
-                key={label}
-                style={{
-                  flex: "1 1 140px",
-                  textAlign: "center",
-                  padding: 10,
-                  borderRadius: 6,
-                  border:
-                    label === "Piyasa değeri"
-                      ? "2px solid var(--fill-accent)"
-                      : "0.5px solid var(--border)",
-                }}
-              >
-                <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{label}</div>
-                <div style={{ fontSize: 18, fontWeight: 600 }}>{formatTL(v)}</div>
-                <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{sub}</div>
-              </div>
-            ))}
-          </div>
+          <ValueBand value={result.value} unit={result.unit} />
           {result.rent && (
             <p style={{ fontSize: 12.5, margin: "8px 0 0" }}>
               Tahmini aylık kira: <b>{formatTL(result.rent.monthly)}</b>
@@ -2505,37 +2562,23 @@ export function AutoValuation({
                 ` · geri dönüş süresi ~${result.rent.paybackYears.toFixed(1)} yıl`}
             </p>
           )}
-          <p style={{ fontSize: 12, color: "var(--text-muted)", margin: "8px 0 4px" }}>
-            Bölge ortanca ilan fiyatı {fmtUnit(result.askingUnit)} - %
-            {result.factors.askingDiscountPercent} pazarlık payı = {fmtUnit(result.saleUnit)}
-            {result.grossEstimated && " · brüt m² girilmediği için netin 1,2 katı alındı"}
-          </p>
+          <div className="val-formula">
+            <span>
+              Bölge ortanca ilan <b>{fmtUnit(result.askingUnit)}</b>
+            </span>
+            <i className="ti ti-minus" aria-hidden="true" />
+            <span>
+              pazarlık payı <b>%{result.factors.askingDiscountPercent}</b>
+            </span>
+            <i className="ti ti-equal" aria-hidden="true" />
+            <span className="is-result">
+              <b>{fmtUnit(result.saleUnit)}</b>
+            </span>
+            {result.grossEstimated && <small>brüt m² girilmediği için netin 1,2 katı alındı</small>}
+          </div>
+          <div className="val-subhead">Dairenin özelliklerine göre düzeltmeler</div>
           {result.adjustments.length > 0 ? (
-            <table style={{ width: "100%", fontSize: 12.5, borderCollapse: "collapse" }}>
-              <tbody>
-                {result.adjustments.map((a) => (
-                  <tr key={a.label}>
-                    <td style={{ padding: "3px 0" }}>{a.label}</td>
-                    <td
-                      style={{
-                        textAlign: "right",
-                        color: a.percent > 0 ? "var(--text-success)" : "var(--text-danger)",
-                      }}
-                    >
-                      {a.percent > 0 ? "+" : ""}
-                      {a.percent}%
-                    </td>
-                  </tr>
-                ))}
-                <tr style={{ borderTop: "0.5px solid var(--border)", fontWeight: 600 }}>
-                  <td style={{ padding: "3px 0" }}>Toplam düzeltme</td>
-                  <td style={{ textAlign: "right" }}>
-                    {result.totalPercent > 0 ? "+" : ""}
-                    {Math.round(result.totalPercent * 10) / 10}%
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+            <AdjustmentBars adjustments={result.adjustments} totalPercent={result.totalPercent} />
           ) : (
             <p style={{ fontSize: 12, color: "var(--text-muted)", margin: 0 }}>
               Daire bölgedeki tipik daireyle aynı kabul edildi - özellik girdikçe düzeltmeler burada

@@ -254,6 +254,88 @@
         .no-print { display: none !important; }
         @page { size: A4; margin: 16mm; }
       }
+      /* Piyasa Analizi: adım numaralı bölüm başlıkları, değer bandı, düzeltme
+         çubukları. Düz metin yığını yerine sonucun "okunur" olması için. */
+      .val-section-head {
+        display: flex; align-items: center; gap: 8px; margin: 0 0 10px;
+        font-size: 14px; font-weight: 700; color: var(--text-primary);
+      }
+      .val-section-head > i { font-size: 17px; color: var(--text-accent); }
+      .val-step {
+        width: 22px; height: 22px; border-radius: 50%; flex: none;
+        display: inline-flex; align-items: center; justify-content: center;
+        font-size: 11.5px; font-weight: 800; color: var(--text-accent);
+        background: var(--bg-accent); border: 1px solid var(--border);
+      }
+      .val-result {
+        background:
+          radial-gradient(90% 120% at 100% 0%, var(--bg-accent), transparent 60%),
+          var(--surface-1);
+        border-color: var(--border-strong) !important;
+        border-radius: 14px !important;
+        padding: 16px !important;
+        box-shadow: var(--shadow-sm);
+      }
+      .val-band { margin: 4px 0 10px; }
+      .val-band-tiles { display: grid; grid-template-columns: 1fr 1.25fr 1fr; gap: 10px; align-items: stretch; }
+      .val-band-tile {
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+        text-align: center; padding: 12px 8px; border-radius: 12px;
+        background: var(--surface-1); border: 1px solid var(--border);
+      }
+      .val-band-tile > span { font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+      .val-band-tile > b { font-size: 19px; font-weight: 800; color: var(--text-primary); letter-spacing: -0.2px; }
+      .val-band-tile > small { font-size: 11px; color: var(--text-muted); }
+      .val-band-tile.is-mid {
+        background: linear-gradient(140deg, #124a86 0%, #1f6bb4 100%); border-color: transparent;
+        box-shadow: 0 12px 26px rgba(18, 74, 134, 0.28); padding: 16px 8px;
+      }
+      .val-band-tile.is-mid > span, .val-band-tile.is-mid > small { color: rgba(255, 255, 255, 0.82); }
+      .val-band-tile.is-mid > b { color: #fff; font-size: 24px; }
+      .val-band-track {
+        position: relative; height: 6px; border-radius: 6px; margin: 14px 6px 0;
+        background: linear-gradient(90deg, #9cc8ef, #1f6bb4 55%, #0a2743);
+      }
+      .val-band-track > span {
+        position: absolute; top: -5px; width: 16px; height: 16px; border-radius: 50%;
+        background: #fff; border: 3px solid #1f6bb4; transform: translateX(-50%);
+        box-shadow: 0 2px 6px rgba(12, 37, 64, 0.25);
+      }
+      .val-formula {
+        display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
+        margin: 14px 0 12px; font-size: 12px; color: var(--text-secondary);
+      }
+      .val-formula > span {
+        padding: 4px 10px; border-radius: 20px; background: var(--surface-1); border: 1px solid var(--border);
+      }
+      .val-formula > span.is-result { background: var(--bg-accent); color: var(--text-accent); border-color: transparent; }
+      .val-formula > i { color: var(--text-muted); font-size: 13px; }
+      .val-formula > small { flex-basis: 100%; color: var(--text-muted); font-size: 11.5px; }
+      .val-subhead {
+        font-size: 11.5px; font-weight: 700; color: var(--text-muted);
+        text-transform: uppercase; letter-spacing: 0.5px; margin: 4px 0 2px;
+      }
+      .val-adj { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+      .val-adj-row {
+        display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(80px, 1fr) 56px;
+        align-items: center; gap: 10px; font-size: 12.5px; padding: 3px 0;
+      }
+      .val-adj-label { color: var(--text-primary); }
+      .val-adj-bar { display: grid; grid-template-columns: 1fr 1fr; height: 8px; }
+      .val-adj-half { position: relative; display: flex; }
+      .val-adj-half:first-child { justify-content: flex-end; border-right: 1px solid var(--border); }
+      .val-adj-half > i { display: block; height: 8px; border-radius: 4px; }
+      .val-adj-half > i.is-pos { background: var(--fill-success); border-radius: 0 4px 4px 0; }
+      .val-adj-half > i.is-neg { background: var(--text-danger); border-radius: 4px 0 0 4px; }
+      .val-adj-pct { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+      .val-adj-pct.is-pos { color: var(--text-success); }
+      .val-adj-pct.is-neg { color: var(--text-danger); }
+      .val-adj-row.is-total { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 7px; font-weight: 700; }
+      @media (max-width: 600px) {
+        .val-band-tiles { grid-template-columns: 1fr 1fr; }
+        .val-band-tile.is-mid { grid-column: 1 / -1; order: -1; }
+        .val-adj-row { grid-template-columns: minmax(0, 1fr) 70px 48px; gap: 6px; }
+      }
       /* Landing emlak bölümü - emlak kartının gül rengi (#be123c) burada da
          vurgu; zemin sayfadan ayrışsın diye üstten soluk gül ışıması. */
       .landing-emlak {
