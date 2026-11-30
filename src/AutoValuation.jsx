@@ -9,6 +9,7 @@ import {
   mapsUrl,
   parseCoordinates,
   suggestPlaces,
+  searchPlaceOnce,
   renderMapImage,
   streetViewUrl,
 } from "./geo";
@@ -225,28 +226,75 @@ function PlaceSearch({ bias, district, city, onPick }) {
   const [items, setItems] = useState([]);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
-  const [loading, setLoading] = useState(false);
+  // idle | loading | slow | error | fallback
+  const [status, setStatus] = useState("idle");
   const biasRef = useRef(bias);
   biasRef.current = bias;
+  // Enter'la yedek servisten sonuç geldiyse geç dönen boş Photon cevabı silmesin.
+  const fallbackRef = useRef(false);
   useEffect(() => {
+    fallbackRef.current = false;
     if (q.trim().length < 3) {
       setItems([]);
+      setStatus("idle");
       return undefined;
     }
     let alive = true;
+    // Yazmaya devam edilince eski istek iptal: Photon yavaşken her tuş ayrı
+    // 5-8 sn'lik istek bırakıyordu.
+    const ctrl = new AbortController();
+    let slowTimer;
     const t = setTimeout(async () => {
-      setLoading(true);
-      const res = await suggestPlaces(q, { bias: biasRef.current, district, city });
-      if (!alive) return;
-      setLoading(false);
-      setItems(res);
-      setActive(0);
-    }, 350);
+      setStatus("loading");
+      slowTimer = setTimeout(() => alive && setStatus("slow"), 2500);
+      try {
+        const res = await suggestPlaces(q, {
+          bias: biasRef.current,
+          district,
+          city,
+          signal: ctrl.signal,
+        });
+        if (!alive || fallbackRef.current) return;
+        setItems(res);
+        setStatus("idle");
+        setActive(0);
+      } catch {
+        if (!alive || fallbackRef.current) return;
+        setItems([]);
+        setStatus("error");
+      } finally {
+        clearTimeout(slowTimer);
+      }
+    }, 500);
     return () => {
       alive = false;
       clearTimeout(t);
+      clearTimeout(slowTimer);
+      ctrl.abort();
     };
   }, [q, district, city]);
+  const searchFallback = async () => {
+    fallbackRef.current = true;
+    setStatus("fallback");
+    try {
+      const res = await searchPlaceOnce(
+        [
+          q,
+          district && !q.toLocaleLowerCase("tr").includes(district.toLocaleLowerCase("tr"))
+            ? district
+            : null,
+          city,
+        ]
+          .filter(Boolean)
+          .join(" "),
+      );
+      setItems(res);
+      setActive(0);
+      setStatus(res.length ? "idle" : "none");
+    } catch {
+      setStatus("error");
+    }
+  };
   const pick = (it) => {
     onPick(it);
     setQ(it.title);
@@ -276,6 +324,11 @@ function PlaceSearch({ bias, district, city, onPick }) {
         onFocus={() => setOpen(true)}
         onBlur={() => setTimeout(() => setOpen(false), 150)}
         onKeyDown={(e) => {
+          if (e.key === "Enter" && !items.length && q.trim().length >= 3 && status !== "fallback") {
+            e.preventDefault();
+            searchFallback();
+            return;
+          }
           if (!items.length) return;
           if (e.key === "ArrowDown") {
             e.preventDefault();
@@ -313,9 +366,13 @@ function PlaceSearch({ bias, district, city, onPick }) {
             <p
               style={{ margin: 0, padding: "8px 10px", fontSize: 12.5, color: "var(--text-muted)" }}
             >
-              {loading
+              {status === "loading" || status === "fallback"
                 ? "Aranıyor…"
-                : "Sonuç yok - ilçe adını da ekleyin ya da yakındaki okul/cami adını deneyin."}
+                : status === "slow"
+                  ? "Harita servisi yavaş yanıt veriyor, bekleyin - ya da Enter'a basın, diğer servisle arayalım."
+                  : status === "error"
+                    ? "Harita servisi yanıt vermedi - Enter'a basın, diğer servisle arayalım."
+                    : "Sonuç yok - ilçe adını da ekleyin ya da yakındaki okul/cami adını deneyin."}
             </p>
           ) : (
             items.map((it, i) => (

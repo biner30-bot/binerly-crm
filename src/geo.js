@@ -134,7 +134,12 @@ function placeKindLabel(p) {
   return null;
 }
 
-export async function suggestPlaces(text, { bias, district, city } = {}) {
+// Photon ücretsiz ortak sunucu: zaman zaman 5-8 sn'ye çıkıyor, bazen hiç
+// dönmüyor ("Aranıyor…"da kalıyordu). Ağ hatası/zaman aşımı FIRLATILIR ki arayüz
+// "sonuç yok" ile "servis yanıt vermedi"yi ayırıp Enter'la Nominatim'e düşebilsin.
+const PHOTON_TIMEOUT_MS = 8000;
+
+export async function suggestPlaces(text, { bias, district, city, signal } = {}) {
   const q = normalizeStreet(text);
   if (q.length < 3) return [];
   // lang=default: yoksa tarayıcı dili İngilizceyse "Izmir/Istanbul" dönüyor.
@@ -152,12 +157,17 @@ export async function suggestPlaces(text, { bias, district, city } = {}) {
     // önbellek sadece kolaylık
   }
   if (!features) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), PHOTON_TIMEOUT_MS);
+    const onAbort = () => ctrl.abort();
+    signal?.addEventListener("abort", onAbort);
     try {
-      const res = await fetch(`https://photon.komoot.io/api/?${params}`);
-      if (!res.ok) return [];
+      const res = await fetch(`https://photon.komoot.io/api/?${params}`, { signal: ctrl.signal });
+      if (!res.ok) throw new Error(`photon ${res.status}`);
       features = (await res.json()).features || [];
-    } catch {
-      return [];
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
     }
     try {
       sessionStorage.setItem(cacheKey, JSON.stringify(features));
@@ -220,6 +230,50 @@ export async function suggestPlaces(text, { bias, district, city } = {}) {
     })
     .sort((a, b) => a.rank - b.rank)
     .slice(0, 6);
+}
+
+// Photon yanıt vermediğinde Enter ile TEK seferlik arama (Nominatim politikası
+// yazarken öneriyi yasaklar, açık arama serbest). suggestPlaces ile aynı biçim.
+export async function searchPlaceOnce(text) {
+  const q = normalizeStreet(text);
+  if (q.length < 3) return [];
+  const res = await fetch(
+    `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=tr&accept-language=tr&addressdetails=1&q=${encodeURIComponent(q)}`,
+  );
+  if (!res.ok) throw new Error(`nominatim ${res.status}`);
+  const hits = await res.json();
+  return hits.map((h) => {
+    const a = h.address || {};
+    const mahalle = a.suburb || a.quarter || a.neighbourhood || a.village || "";
+    const district = a.town || a.city_district || a.county || a.city || "";
+    const isStreet = h.category === "highway";
+    const isBuilding = h.category === "building" || !!a.house_number;
+    const title = h.name || a.road || mahalle || district;
+    return {
+      title,
+      subtitle: [
+        a.road && a.road !== title ? a.road : null,
+        mahalle !== title ? mahalle : null,
+        district,
+        a.province || a.state,
+      ]
+        .filter(Boolean)
+        .join(", "),
+      kind: isStreet ? "Sokak" : h.addresstype === "suburb" ? "Mahalle" : null,
+      parts: {
+        city: a.province || a.state || "",
+        district,
+        neighborhood: stripMahalleSuffix(mahalle),
+        street: a.road || "",
+        building: isBuilding,
+        siteName: h.category === "building" ? h.name || "" : "",
+        buildingNo: a.house_number || "",
+      },
+      lat: Number(h.lat),
+      lng: Number(h.lon),
+      zoom: isBuilding ? 18 : isStreet ? 17 : h.addresstype === "suburb" ? 15 : 13,
+    };
+  });
 }
 
 // Rapor için harita görüntüsü. Karolar rapor penceresinden değil uygulama
