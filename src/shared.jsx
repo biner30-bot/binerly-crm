@@ -414,6 +414,18 @@ const SESSION_ACTIVITY_KEY = "binerly_last_activity";
 // Son etkileşim zamanı da localStorage'da (sekmeler arası paylaşılan) tutulur —
 // aksi halde arka planda boşta duran bir sekme, aktif kullanılan sekmeyi de
 // (signOut tüm sekmeler için ortak olduğundan) zamanından önce çıkışa zorlar.
+// Çıkışta (elle ya da yenileme belirteci düşünce) çağrılmalı: kayıt kalırsa aynı
+// kullanıcı 24 saat sonra tekrar girdiğinde eski başlangıç saati okunup ilk
+// dakika içinde "hareketsiz kaldı" diye atılıyordu.
+export function clearSessionTimer() {
+  try {
+    localStorage.removeItem(SESSION_START_KEY);
+    localStorage.removeItem(SESSION_ACTIVITY_KEY);
+  } catch {
+    // depolama kapalıysa zamanlayıcı da zaten tutulamıyor
+  }
+}
+
 export function useSessionTimeout(session, onTimeout) {
   useEffect(() => {
     if (!session) return;

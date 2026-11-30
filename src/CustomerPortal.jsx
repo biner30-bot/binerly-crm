@@ -7,6 +7,7 @@ import {
   ConfirmDialog,
   formatTL,
   useSessionTimeout,
+  clearSessionTimer,
   useTheme,
   GoogleAuthButton,
   AuthDivider,
@@ -3744,6 +3745,7 @@ export default function CustomerPortal() {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, s) => {
       setSession(s);
+      if (event === "SIGNED_OUT") clearSessionTimer();
       if (event === "PASSWORD_RECOVERY") setShowPasswordRecovery(true);
     });
     return () => subscription.unsubscribe();
