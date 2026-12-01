@@ -1,7 +1,12 @@
 import React, { useMemo, useState } from "react";
-import { formatTL } from "./shared";
+import { Modal, formatTL } from "./shared";
 import { RegionPaste } from "./AutoValuation";
-import { AVM_FACTOR_DEFAULTS, normalizePlace } from "./priceEstimate";
+import {
+  AVM_FACTOR_DEFAULTS,
+  REGION_OLD_DAYS,
+  REGION_STALE_DAYS,
+  normalizePlace,
+} from "./priceEstimate";
 import { analyzeNeighborhood, MIN_GROUP, neighborhoodOptions } from "./neighborhoodStats";
 import { buildNeighborhoodReportHtml } from "./NeighborhoodReport";
 
@@ -363,14 +368,48 @@ export function NeighborhoodAnalysisTab({
         </div>
       )}
 
-      {a && <Analysis a={a} agent={agent} onReport={openReport} />}
+      {a && (
+        <Analysis
+          a={a}
+          agent={agent}
+          onReport={openReport}
+          onUpdate={() => {
+            setAdding("update");
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+        />
+      )}
     </div>
   );
 }
 
-function Analysis({ a, agent, onReport }) {
+const daysSince = (d) =>
+  d ? Math.floor((Date.now() - new Date(`${String(d).slice(0, 10)}T00:00:00`)) / 86400000) : 0;
+
+function Analysis({ a, agent, onReport, onUpdate }) {
   const o = a.option;
   const c = a.confidence;
+  // Piyasa Analizi'ndeki kuralın aynısı: 30 günü geçen veriyle müşteriye bir şey
+  // gitmeden önce danışmana sorulur (ilan fiyatları yüksek enflasyonda hızlı kayıyor).
+  const saleAge = a.asOf ? daysSince(a.asOf) : 0;
+  const rentAge = a.rent?.asOf ? daysSince(a.rent.asOf) : 0;
+  const staleDays = Math.max(saleAge, rentAge);
+  const stale = staleDays > REGION_STALE_DAYS;
+  const [pending, setPending] = useState(null);
+  const sendWhatsApp = () =>
+    window.open(
+      `https://wa.me/?text=${encodeURIComponent(whatsappText(a, agent?.name))}`,
+      "_blank",
+      "noopener,noreferrer",
+    );
+  const share = (kind) => {
+    if (stale) {
+      setPending(kind);
+      return;
+    }
+    if (kind === "pdf") onReport();
+    else sendWhatsApp();
+  };
   const toneVar = {
     success: "var(--text-success)",
     warning: "var(--text-warning)",
@@ -401,20 +440,75 @@ function Analysis({ a, agent, onReport }) {
                 background: "none",
               }}
             >
-              <button type="button" style={{ fontSize: 12.5 }} onClick={onReport}>
+              <button type="button" style={{ fontSize: 12.5 }} onClick={() => share("pdf")}>
                 <i className="ti ti-file-type-pdf" aria-hidden="true" /> PDF rapor
               </button>
-              <a
-                className="nb-wa"
-                href={`https://wa.me/?text=${encodeURIComponent(whatsappText(a, agent?.name))}`}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
+              <button type="button" className="nb-wa" onClick={() => share("wa")}>
                 <i className="ti ti-brand-whatsapp" aria-hidden="true" /> WhatsApp
-              </a>
+              </button>
             </span>
           )}
         </div>
+
+        {stale && (
+          <div className={`nb-stale ${staleDays > REGION_OLD_DAYS ? "is-old" : ""}`}>
+            <span>
+              <i className="ti ti-alert-triangle" aria-hidden="true" />{" "}
+              {saleAge > REGION_STALE_DAYS && `Satılık ilan verisi ${saleAge} gün önce alındı. `}
+              {rentAge > REGION_STALE_DAYS && `Kiralık ilan verisi ${rentAge} gün önce alındı. `}
+              Fiyatlar bu sürede değişmiş olabilir - mal sahibine vermeden önce Sahibinden'deki aynı
+              aramayı yeniden yapıştırın.
+              {a.todayUnit && ` TCMB endeksiyle bugüne taşınmış tahmin: ${fmtUnit(a.todayUnit)}.`}
+            </span>
+            <button type="button" onClick={onUpdate}>
+              <i className="ti ti-refresh" aria-hidden="true" /> Şimdi güncelle
+            </button>
+          </div>
+        )}
+        {pending && (
+          <Modal title="Mahalle verisi eski" onClose={() => setPending(null)}>
+            <p
+              style={{
+                fontSize: 14,
+                color: "var(--text-secondary)",
+                lineHeight: 1.5,
+                marginTop: 0,
+              }}
+            >
+              Bu {pending === "pdf" ? "rapor" : "özet"} {staleDays} gün önce alınmış ilanlara
+              dayanıyor. Müşteriye göndermeden önce aynı aramayı yeniden yapıştırıp güncellemeniz
+              önerilir. Yine de gönderilirse veri tarihi {pending === "pdf" ? "raporda" : "mesajda"}{" "}
+              yazar.
+            </p>
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                onClick={() => {
+                  const kind = pending;
+                  setPending(null);
+                  if (kind === "pdf") onReport();
+                  else sendWhatsApp();
+                }}
+              >
+                Yine de {pending === "pdf" ? "rapor al" : "gönder"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPending(null);
+                  onUpdate();
+                }}
+                style={{
+                  background: "var(--fill-accent)",
+                  color: "var(--on-accent)",
+                  border: "none",
+                }}
+              >
+                Önce güncelle
+              </button>
+            </div>
+          </Modal>
+        )}
 
         {!hasSale ? (
           <p style={{ fontSize: 13, color: "var(--text-muted)", margin: 0 }}>

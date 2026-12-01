@@ -392,6 +392,16 @@
         padding: 6px 12px; border-radius: 8px; background: #16a34a; color: #fff; text-decoration: none;
       }
       .nb-wa:hover { background: #15803d; }
+      button.nb-wa { border: none; cursor: pointer; }
+      .nb-stale {
+        display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 0 0 12px;
+        padding: 10px 12px; border-radius: 10px; font-size: 12.5px; line-height: 1.5;
+        background: var(--bg-warning); color: var(--text-primary); border-left: 3px solid var(--text-warning);
+      }
+      .nb-stale > span { flex: 1 1 260px; }
+      .nb-stale > span > i { color: var(--text-warning); }
+      .nb-stale.is-old { background: var(--bg-danger); border-left-color: var(--text-danger); }
+      .nb-stale.is-old > span > i { color: var(--text-danger); }
       .nb-new-btn { background: var(--fill-accent) !important; color: var(--on-accent) !important; border-color: transparent !important; }
       .nb-trend { display: block; margin-top: 4px; max-height: 190px; }
       .nb-trend-area { fill: var(--bg-accent); }
