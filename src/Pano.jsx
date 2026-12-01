@@ -30,6 +30,7 @@ import {
 import { getSlaStatus, TERMINAL_STATUSES } from "./Support";
 import { TASK_TYPES } from "./Tasks";
 import { authorizationStatus } from "./realEstate";
+import { preselectNeighborhood } from "./neighborhoodStats";
 
 // Paket/üyelik yenileme hatırlatması — approvalLink opsiyonel, çağıran taraf
 // (async generateApprovalLink sonucu) hazırsa geçiyor, hazır değilse linksiz
@@ -124,6 +125,7 @@ export default function Pano({
   lowStockItems,
   propertyAuthAlerts = [],
   regionStaleAlerts = [],
+  neighborhoodStaleAlerts = [],
   newPropertyMatchAlerts = [],
   unservedBuyers = [],
   callList = null,
@@ -732,6 +734,7 @@ export default function Pano({
         lowStockItems.length === 0 &&
         propertyAuthAlerts.length === 0 &&
         regionStaleAlerts.length === 0 &&
+        neighborhoodStaleAlerts.length === 0 &&
         newPropertyMatchAlerts.length === 0 &&
         unservedBuyers.length === 0 &&
         membershipAlerts.length === 0 &&
@@ -1132,6 +1135,40 @@ export default function Pano({
                   sonuçlarını yapıştırın.
                 </span>
                 <Badge tone={days > 60 ? "danger" : "warning"}>Bölge fiyatı</Badge>
+              </div>
+            ))}
+            {neighborhoodStaleAlerts.map(({ region, days, locked, daysLeft }) => (
+              <div
+                key={`nb-stale-${region.id}`}
+                className="pano-alert-row"
+                onClick={() => {
+                  preselectNeighborhood(region);
+                  setTab("mahalle");
+                }}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  fontSize: 13,
+                  cursor: "pointer",
+                  padding: "8px 10px",
+                  background: locked ? "var(--bg-danger)" : "var(--bg-warning)",
+                  borderLeft: `3px solid ${locked ? "var(--text-danger)" : "var(--fill-warning)"}`,
+                  borderRadius: "var(--radius)",
+                }}
+              >
+                <span style={{ flex: 1 }}>
+                  {region.neighborhood}{" "}
+                  {region.transactionType === "kiralik" ? "kiralık" : "satılık"} ilan verisi {days}{" "}
+                  gün önce alındı -{" "}
+                  {locked
+                    ? "güncellenene kadar bu mahalle için müşteriye rapor verilemez."
+                    : daysLeft > 0
+                      ? `${daysLeft} gün sonra müşteriye rapor verilemeyecek.`
+                      : "yarından itibaren müşteriye rapor verilemeyecek."}{" "}
+                  Mahalle Analizi'nde güncelleyin.
+                </span>
+                <Badge tone={locked ? "danger" : "warning"}>Mahalle</Badge>
               </div>
             ))}
             {membershipAlerts.map((alert) => (

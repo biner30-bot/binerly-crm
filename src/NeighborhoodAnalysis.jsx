@@ -7,13 +7,18 @@ import {
   REGION_STALE_DAYS,
   normalizePlace,
 } from "./priceEstimate";
-import { analyzeNeighborhood, MIN_GROUP, neighborhoodOptions } from "./neighborhoodStats";
+import {
+  analyzeNeighborhood,
+  MIN_GROUP,
+  NEIGHBORHOOD_SELECTED_KEY,
+  neighborhoodOptions,
+} from "./neighborhoodStats";
 import { buildNeighborhoodReportHtml } from "./NeighborhoodReport";
 
 const DISCLAIMER =
   "Bu rapor, mahalledeki güncel ilan fiyatlarından hazırlanan otomatik bir piyasa özetidir; Sermaye Piyasası Kurulu (SPK) mevzuatı kapsamında lisanslı değerleme uzmanınca hazırlanan bir gayrimenkul değerleme raporu DEĞİLDİR. Tek bir dairenin değeri için o daireye özel piyasa analizi yapılmalıdır.";
 
-const SELECTED_KEY = "binerly.neighborhood.selected";
+const SELECTED_KEY = NEIGHBORHOOD_SELECTED_KEY;
 const nf = (n) => new Intl.NumberFormat("tr-TR").format(Math.round(n));
 const fmtUnit = (n) => `${nf(n)} TL/m²`;
 const fmtDate = (d) =>
@@ -283,6 +288,7 @@ export function NeighborhoodAnalysisTab({
   regionPrices = [],
   properties = [],
   offers = [],
+  prospects = [],
   marketIndex = [],
   companySettings,
   agent,
@@ -307,10 +313,12 @@ export function NeighborhoodAnalysisTab({
   };
   const a = useMemo(
     () =>
-      option ? analyzeNeighborhood({ option, properties, marketIndex, factors, offers }) : null,
+      option
+        ? analyzeNeighborhood({ option, properties, marketIndex, factors, offers, prospects })
+        : null,
     // factors her çizimde yeni nesne - içeriği değişmedikçe yeniden hesaplanmasın
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [option, properties, offers, marketIndex, JSON.stringify(factors)],
+    [option, properties, offers, prospects, marketIndex, JSON.stringify(factors)],
   );
 
   const openReport = () => {

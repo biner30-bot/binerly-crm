@@ -43,16 +43,30 @@ const dayDiff = (from, to) =>
   );
 
 // Seçim listesi: kayıtlı bölgelerden mahalle + emlak tipi çiftleri.
+export const neighborhoodKey = (r) =>
+  [
+    normalizePlace(r.city),
+    normalizePlace(r.district),
+    normalizePlace(r.neighborhood),
+    String(r.propertyType || "Daire").toLocaleLowerCase("tr"),
+  ].join("|");
+
+// Mahalle Analizi'nin seçili mahallesi; Pano hatırlatmasından tıklanınca da
+// doğru mahalle açılsın diye dışarıdan yazılabilir.
+export const NEIGHBORHOOD_SELECTED_KEY = "binerly.neighborhood.selected";
+export function preselectNeighborhood(region) {
+  try {
+    sessionStorage.setItem(NEIGHBORHOOD_SELECTED_KEY, neighborhoodKey(region));
+  } catch {
+    // sadece kolaylık
+  }
+}
+
 export function neighborhoodOptions(regions) {
   const map = new Map();
   for (const r of regions || []) {
     if (!r.neighborhood) continue;
-    const key = [
-      normalizePlace(r.city),
-      normalizePlace(r.district),
-      normalizePlace(r.neighborhood),
-      String(r.propertyType || "Daire").toLocaleLowerCase("tr"),
-    ].join("|");
+    const key = neighborhoodKey(r);
     const o = map.get(key) || {
       key,
       city: r.city,
@@ -187,6 +201,7 @@ export function analyzeNeighborhood({
   marketIndex = [],
   factors = {},
   offers = [],
+  prospects = [],
 }) {
   const sale = combine(option.sale);
   const rent = combine(option.rent);
@@ -395,7 +410,10 @@ export function analyzeNeighborhood({
       : null,
     trend: trendOf(history, option.rent),
     moves: mv && mv.comparedWith > 0 ? mv : null,
-    signals: marketClearingSignals(option.sale, asOf),
+    signals: marketClearingSignals(
+      [...option.sale, prospectSignalRecord(prospects, option, asOf)],
+      asOf,
+    ),
     direction: marketDirection(mv),
     rent: rentInfo,
     closed,
@@ -422,6 +440,27 @@ export function historySnapshot(region) {
     listingCount: region.listingCount ?? 0,
     ...(Object.keys(rooms).length ? { rooms } : {}),
   };
+}
+
+// Portföyde ilanı olmayan ama danışmanın takip ettiği mahalleler (en az iki
+// ayrı gün güncellenmiş) için Pano hatırlatması: 30. günde müşteri raporu
+// kilitlenmeden 5 gün önce uyarır - danışman engeli müşterinin yanında
+// öğrenmesin. 90 günü geçen mahalle bırakılmış sayılır, hatırlatılmaz.
+const TRACK_WARN_DAYS = REGION_STALE_DAYS - 5;
+const TRACK_GIVE_UP_DAYS = 90;
+export function trackedNeighborhoodAlerts(regions, { userId, skipIds = [] } = {}) {
+  const skip = new Set(skipIds);
+  return (regions || [])
+    .filter((r) => (!userId || r.userId === userId) && !skip.has(r.id))
+    .filter((r) => (r.history || []).length >= 2)
+    .map((r) => ({ region: r, days: regionAgeDays(r) }))
+    .filter(({ days }) => days >= TRACK_WARN_DAYS && days <= TRACK_GIVE_UP_DAYS)
+    .map((a) => ({
+      ...a,
+      locked: a.days > REGION_STALE_DAYS,
+      daysLeft: REGION_STALE_DAYS - a.days,
+    }))
+    .sort((a, b) => b.days - a.days);
 }
 
 // Aynı gün ikinci kez yapıştırılırsa (2. sayfa vb.) o günün noktası güncellenir.
@@ -525,6 +564,47 @@ function trendOf(history, rentRecords) {
 // olduğu için kesin satış değil - yeterli sayı birikince yorumlanır.
 const SIGNAL_MIN = 5;
 const SIGNAL_LOOKBACK_DAYS = 180;
+
+// Portföy Adayları (aracısız ilanlar) da aynı izi taşır: ilk görülen fiyat,
+// güncel fiyat ve "yayından kalktı" durumu. Bölge kaydına benzer bir kayda
+// çevrilir; ilan no ortak olduğu için bölge ilanlarıyla çift sayılmaz.
+// "Yetki alındı" kalkış sayılmaz - ev satılmadı, ofise geçti.
+const PROSPECT_ACTIVE_DAYS = 45;
+export function prospectSignalRecord(prospects, place, refDate) {
+  const ref = refDate || new Date().toISOString().slice(0, 10);
+  const nb = normalizePlace(place?.neighborhood);
+  const dist = normalizePlace(place?.district);
+  const type = String(place?.propertyType || "Daire").toLocaleLowerCase("tr");
+  const mine = (prospects || []).filter(
+    (p) =>
+      p.transactionType === "satilik" &&
+      p.listingNo &&
+      p.m2 >= 20 &&
+      p.price > 0 &&
+      normalizePlace(p.neighborhood) === nb &&
+      (!dist || !p.district || normalizePlace(p.district) === dist) &&
+      String(p.propertyType || "Daire").toLocaleLowerCase("tr") === type,
+  );
+  const listings = mine
+    .filter(
+      (p) =>
+        !["yayindan_kalkti", "yetki_alindi"].includes(p.status) &&
+        p.lastSeen &&
+        dayDiff(p.lastSeen, ref) <= PROSPECT_ACTIVE_DAYS,
+    )
+    .map((p) => ({ id: p.listingNo, m2: p.m2, price: p.price, firstPrice: p.firstPrice }));
+  const removedListings = mine
+    .filter((p) => p.status === "yayindan_kalkti" && p.lastSeen)
+    .map((p) => ({
+      id: p.listingNo,
+      m2: p.m2,
+      lastPrice: p.price,
+      firstPrice: p.firstPrice ?? p.price,
+      firstSeen: p.firstSeen ?? null,
+      removedOn: p.lastSeen,
+    }));
+  return { listings, removedListings };
+}
 export function marketClearingSignals(records, refDate) {
   const ref = refDate || new Date().toISOString().slice(0, 10);
   const active = new Map();

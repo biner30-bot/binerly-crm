@@ -14,7 +14,7 @@ import {
   streetViewUrl,
 } from "./geo";
 import { ageCoverage, bandForAge, pasteChecks, subjectChecks } from "./valuationChecks";
-import { marketClearingSignals, stampFirstSeen } from "./neighborhoodStats";
+import { marketClearingSignals, prospectSignalRecord, stampFirstSeen } from "./neighborhoodStats";
 import { PROPERTY_DETAIL_FIELDS, PROPERTY_TYPE_OPTIONS, ROOM_COUNT_OPTIONS } from "./realEstate";
 import {
   AGE_BANDS,
@@ -1862,6 +1862,7 @@ export function AutoValuation({
   notify,
   detailed,
   offers = [],
+  prospects = [],
 }) {
   // Sekme değişince / sürüm güncellemesiyle sayfa yenilenince girilenler
   // kaybolmasın. Portföy/kayıt sonradan değiştiyse eski taslak kullanılmaz.
@@ -2181,10 +2182,11 @@ export function AutoValuation({
         String(r.propertyType || "Daire").toLocaleLowerCase("tr"),
       ].join("|");
     const k = key(liveSaleRegion);
-    return marketClearingSignals(
-      regionPrices.filter((r) => r.transactionType === "satilik" && key(r) === k),
-    );
-  }, [regionPrices, liveSaleRegion]);
+    return marketClearingSignals([
+      ...regionPrices.filter((r) => r.transactionType === "satilik" && key(r) === k),
+      prospectSignalRecord(prospects, liveSaleRegion),
+    ]);
+  }, [regionPrices, liveSaleRegion, prospects]);
   const discountDiffers =
     officeDiscount.percent != null &&
     Math.abs(officeDiscount.percent - Number(factors.askingDiscountPercent || 0)) >= 1;

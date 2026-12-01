@@ -35,7 +35,7 @@ import Tasks from "./Tasks";
 import { Portfolio } from "./Portfolio";
 import { MarketAnalysisTab } from "./AutoValuation";
 import { NeighborhoodAnalysisTab } from "./NeighborhoodAnalysis";
-import { appendHistory } from "./neighborhoodStats";
+import { appendHistory, trackedNeighborhoodAlerts } from "./neighborhoodStats";
 import { OfficeTab } from "./Office";
 import { ProspectsTab, mergeProspects } from "./Prospects";
 import { istanbulToday, staleRegionAlerts } from "./priceEstimate";
@@ -6020,6 +6020,9 @@ export default function App() {
         .sort((a, b) => a.auth.daysLeft - b.auth.daysLeft)
     : [];
   const regionStaleAlerts = isRealEstate ? staleRegionAlerts(regionPrices, properties, companySettings?.realEstateSettings?.neighborhoodAliases) : [];
+  const neighborhoodStaleAlerts = isRealEstate
+    ? trackedNeighborhoodAlerts(regionPrices, { userId: session?.user?.id, skipIds: regionStaleAlerts.map((a) => a.region.id) })
+    : [];
   // Son 7 günde (sizin ya da ofisin) eklenen aktif portföye uyan müşteriler.
   // Portföy eklendikten sonra temas edilmiş müşteri listeden düşer - arama
   // kaydı / not uyarıyı kendiliğinden kapatır.
@@ -6479,6 +6482,7 @@ export default function App() {
           lowStockItems={lowStockItems}
           propertyAuthAlerts={propertyAuthAlerts}
           regionStaleAlerts={regionStaleAlerts}
+          neighborhoodStaleAlerts={neighborhoodStaleAlerts}
           newPropertyMatchAlerts={newPropertyMatchAlerts}
           unservedBuyers={unservedBuyers}
           callList={callList}
@@ -6803,6 +6807,7 @@ export default function App() {
         <MarketAnalysisTab
           properties={properties}
           offers={propertyOffers}
+          prospects={prospects}
           valuations={valuations}
           valuationsLoaded={valuationsLoaded}
           onSaveValuation={saveValuation}
@@ -6850,6 +6855,7 @@ export default function App() {
           regionPrices={regionPrices}
           properties={properties}
           offers={propertyOffers}
+          prospects={prospects}
           marketIndex={marketIndex}
           companySettings={companySettings}
           agent={selfAgent()}
