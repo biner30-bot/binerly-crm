@@ -1503,31 +1503,33 @@ function NeededBands({ region, subjectAge, onSaveRegion }) {
   const total = bands.reduce((t, b) => t + (counts.get(b.label) || 0), 0);
   const ok = total >= RECOMMENDED_NEAR_AGE_LISTINGS;
   return (
-    <div style={{ marginTop: 6 }}>
-      <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-        <span style={{ color: ok ? "var(--text-success)" : "var(--text-warning)" }}>
-          <i className={`ti ${ok ? "ti-circle-check" : "ti-list-check"}`} aria-hidden="true" /> Bu
-          daire ({subjectAge} yaş) için gereken emsal: {total}/{RECOMMENDED_NEAR_AGE_LISTINGS}
+    <div className={`val-need${ok ? " is-ok" : ""}`}>
+      <div className="val-need-head">
+        <i className={`ti ${ok ? "ti-circle-check" : "ti-list-check"}`} aria-hidden="true" />
+        <span>
+          Bu daire ({subjectAge} yaş) için gereken emsal:{" "}
+          <b>
+            {total}/{RECOMMENDED_NEAR_AGE_LISTINGS}
+          </b>
           {!ok &&
             (total >= MIN_NEAR_AGE_LISTINGS
               ? " - bu sayıyla da hesaplanıyor, emsal arttıkça sonuç daha doğru olur"
               : ` - en az ${MIN_NEAR_AGE_LISTINGS} ile hesaplanır, ${RECOMMENDED_NEAR_AGE_LISTINGS} ve üzeri daha doğru sonuç verir`)}
         </span>
+      </div>
+      <div className="val-need-meter" aria-hidden="true">
+        <span
+          style={{ width: `${Math.min(100, (total / RECOMMENDED_NEAR_AGE_LISTINGS) * 100)}%` }}
+        />
+      </div>
+      <div className="val-chips">
         {bands.map((b) => {
           const n = counts.get(b.label) || 0;
           const url = region.searchUrl ? sahibindenBandUrl(region.searchUrl, b.label) : null;
           return (
-            <span
-              key={b.label}
-              style={{
-                fontSize: 11.5,
-                padding: "2px 8px",
-                borderRadius: 10,
-                background: n ? "var(--surface-1)" : "var(--bg-warning)",
-                border: "0.5px solid var(--border)",
-              }}
-            >
-              {n ? "✓" : "✗"} {b.label}: {n} ilan
+            <span key={b.label} className={`val-chip${n ? "" : " is-warning"}`}>
+              <i className={`ti ${n ? "ti-check" : "ti-x"}`} aria-hidden="true" />
+              {b.label}: {n} ilan
               {url && (
                 <>
                   {" · "}
@@ -2224,20 +2226,42 @@ export function AutoValuation({
                 )}
               </div>
             )}
-            <b>{saleRegion.neighborhood}</b> · {saleRegion.propertyType} ·{" "}
-            {saleRegion.source === "elle" ? "elle girildi" : `${saleRegion.listingCount} ilan`} ·{" "}
-            {fmtDate(saleRegion.asOf)} · ortanca {fmtUnit(saleRegion.medianM2)}
-            {result.index?.factor && result.index.factor !== 1 && (
-              <> · TCMB endeksiyle bugün {fmtUnit(saleRegion.medianM2 * result.index.factor)}</>
-            )}
-            {saleAgeStats.typicalAge != null ? (
-              <>
-                {" · "}tipik bina yaşı {saleAgeStats.typicalAge} ({saleAgeStats.agedCount} ilanın
-                yaşından)
-                {saleAgeStats.ageSlope != null &&
-                  ` · yaş etkisi bölge verisinden: yılda %${saleAgeStats.ageSlope}`}
-              </>
-            ) : null}
+            <div className="val-region-title">
+              <i className="ti ti-map-pin" aria-hidden="true" />
+              <b>{saleRegion.neighborhood}</b>
+              <span>{saleRegion.propertyType}</span>
+              <span>{fmtDate(saleRegion.asOf)} verisi</span>
+            </div>
+            <div className="val-stats">
+              <div className="val-stat is-main">
+                <span>Ortanca ilan fiyatı</span>
+                <b>{fmtUnit(saleRegion.medianM2)}</b>
+                {result.index?.factor && result.index.factor !== 1 && (
+                  <small>
+                    TCMB endeksiyle bugün {fmtUnit(saleRegion.medianM2 * result.index.factor)}
+                  </small>
+                )}
+              </div>
+              <div className="val-stat">
+                <span>İlan</span>
+                <b>{saleRegion.source === "elle" ? "Elle" : saleRegion.listingCount}</b>
+                {saleRegion.source === "elle" && <small>elle girildi</small>}
+              </div>
+              {saleAgeStats.typicalAge != null && (
+                <div className="val-stat">
+                  <span>Tipik bina yaşı</span>
+                  <b>{saleAgeStats.typicalAge}</b>
+                  <small>{saleAgeStats.agedCount} ilanın yaşından</small>
+                </div>
+              )}
+              {saleAgeStats.ageSlope != null && (
+                <div className="val-stat">
+                  <span>Yaş etkisi</span>
+                  <b>%{String(saleAgeStats.ageSlope).replace(".", ",")}</b>
+                  <small>yılda, bölge verisinden</small>
+                </div>
+              )}
+            </div>
             {(stale || rentStale) && (
               <div
                 style={{
@@ -2269,38 +2293,72 @@ export function AutoValuation({
               </div>
             )}
             {saleRegion.marketMoves && saleRegion.marketMoves.comparedWith > 0 && (
-              <div style={{ marginTop: 6 }}>
-                <i className="ti ti-activity" aria-hidden="true" /> Piyasa hareketi (
-                {fmtDate(saleRegion.marketMoves.date)} güncellemesi):{" "}
-                {[
-                  `${saleRegion.marketMoves.newCount} yeni ilan`,
-                  saleRegion.marketMoves.dropCount
-                    ? `${saleRegion.marketMoves.dropCount} ilan fiyat düşürdü (ort. %${String(saleRegion.marketMoves.dropAvgPct).replace(".", ",")})`
-                    : "fiyat düşüren yok",
-                  saleRegion.marketMoves.removedCount != null &&
-                    `${saleRegion.marketMoves.removedCount} ilan yayından kalktı`,
-                  saleRegion.marketMoves.medianDaysOnMarket != null &&
-                    `ilanlar ortalama ${saleRegion.marketMoves.medianDaysOnMarket} gündür yayında`,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
+              <div className="val-block">
+                <div className="val-subhead">
+                  <i className="ti ti-activity" aria-hidden="true" /> Piyasa hareketi ·{" "}
+                  {fmtDate(saleRegion.marketMoves.date)} güncellemesi
+                </div>
+                <div className="val-chips">
+                  <span className="val-chip is-accent">
+                    <i className="ti ti-plus" aria-hidden="true" />
+                    {saleRegion.marketMoves.newCount} yeni ilan
+                  </span>
+                  {saleRegion.marketMoves.dropCount ? (
+                    <span className="val-chip is-warning">
+                      <i className="ti ti-trending-down" aria-hidden="true" />
+                      {saleRegion.marketMoves.dropCount} ilan fiyat düşürdü (ort. %
+                      {String(saleRegion.marketMoves.dropAvgPct).replace(".", ",")})
+                    </span>
+                  ) : (
+                    <span className="val-chip">
+                      <i className="ti ti-minus" aria-hidden="true" />
+                      Fiyat düşüren yok
+                    </span>
+                  )}
+                  {saleRegion.marketMoves.removedCount != null && (
+                    <span className="val-chip">
+                      <i className="ti ti-circle-x" aria-hidden="true" />
+                      {saleRegion.marketMoves.removedCount} ilan yayından kalktı
+                    </span>
+                  )}
+                  {saleRegion.marketMoves.medianDaysOnMarket != null && (
+                    <span className="val-chip">
+                      <i className="ti ti-clock" aria-hidden="true" />
+                      Ortalama {saleRegion.marketMoves.medianDaysOnMarket} gündür yayında
+                    </span>
+                  )}
+                </div>
               </div>
             )}
             {saleRegion.source !== "elle" && (
-              <div style={{ marginTop: 6 }}>
-                Yaş dağılımı ({coverage.agedCount}/{coverage.total} ilanın yaşı biliniyor):{" "}
-                {coverage.groups.map((g, i) => (
-                  <span
-                    key={g.label}
-                    style={{
-                      fontWeight: g.label === coverage.subjectGroup ? 700 : 400,
-                      color: g.count ? undefined : "var(--text-muted)",
-                    }}
-                  >
-                    {i > 0 && " · "}
-                    {g.label}: {g.count}
-                  </span>
-                ))}
+              <div className="val-block">
+                <div className="val-subhead">
+                  <i className="ti ti-chart-bar" aria-hidden="true" /> Bina yaşı dağılımı ·{" "}
+                  {coverage.agedCount}/{coverage.total} ilanın yaşı biliniyor
+                </div>
+                {coverage.agedCount > 0 && (
+                  <div className="val-hist">
+                    {(() => {
+                      const max = Math.max(1, ...coverage.groups.map((g) => g.count));
+                      return coverage.groups.map((g) => {
+                        const isSubject = g.label === coverage.subjectGroup;
+                        return (
+                          <div
+                            key={g.label}
+                            className={`val-hist-col${isSubject ? " is-subject" : ""}${g.count ? "" : " is-empty"}`}
+                            title={`${g.label} yaş: ${g.count} ilan`}
+                          >
+                            <span className="val-hist-n">{g.count}</span>
+                            <span className="val-hist-bar">
+                              <span style={{ height: `${(g.count / max) * 100}%` }} />
+                            </span>
+                            <span className="val-hist-label">{g.label}</span>
+                          </div>
+                        );
+                      });
+                    })()}
+                  </div>
+                )}
                 {s.buildingAge !== "" && s.buildingAge != null && (
                   <NeededBands
                     region={saleRegion}
@@ -2397,8 +2455,8 @@ export function AutoValuation({
           />
         )}
         {s.neighborhood && (
-          <div style={{ fontSize: 12.5, marginTop: 8, color: "var(--text-secondary)" }}>
-            <i className="ti ti-circle-check" aria-hidden="true" />{" "}
+          <div className="val-foot">
+            <i className="ti ti-receipt" aria-hidden="true" />{" "}
             {closed.count > 0 ? (
               <>
                 Ofisinizin {s.neighborhood} gerçekleşen satışları: <b>{closed.count} işlem</b>,
