@@ -946,6 +946,15 @@ const SECTOR_FEATURED_IDS = new Set(["guzellik_bakim", "spor_merkezi", "uretim_s
 // sekme değişince başlık/aşama adı/ton gerçekten değişerek somut gösteriyor.
 const HERO_SECTOR_DEMOS = [
   {
+    sectorId: "emlak",
+    headerTitle: "Emlak Portföyü",
+    listLabel: "Aktif Görüşmeler",
+    deals: [
+      { name: "Cem Arslan", title: "3+1 Daire Satışı", value: "₺2.850.000", stage: "muzakere" },
+      { name: "Buse Kılıç", title: "Kiralık Ofis Görüşmesi", value: "₺45.000/yıl", stage: "kazanildi" },
+    ],
+  },
+  {
     sectorId: "guzellik_bakim",
     headerTitle: "Randevu Takvimi",
     listLabel: "Bugünkü Randevular",
@@ -988,15 +997,6 @@ const HERO_SECTOR_DEMOS = [
     deals: [
       { name: "Akın İnşaat", title: "Ofis Malzemesi Teklifi", value: "₺180.000", stage: "teklif" },
       { name: "Ege Tekstil", title: "Toplu Tekstil Siparişi", value: "₺220.000", stage: "kazanildi" },
-    ],
-  },
-  {
-    sectorId: "emlak",
-    headerTitle: "Emlak Portföyü",
-    listLabel: "Aktif Görüşmeler",
-    deals: [
-      { name: "Cem Arslan", title: "3+1 Daire Satışı", value: "₺2.850.000", stage: "muzakere" },
-      { name: "Buse Kılıç", title: "Kiralık Ofis Görüşmesi", value: "₺45.000/yıl", stage: "kazanildi" },
     ],
   },
 ];
