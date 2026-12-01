@@ -1892,6 +1892,13 @@ export function AutoValuation({
   const rentAge = regionAgeDays(rentRegion);
   const stale = saleRegion && age > REGION_STALE_DAYS;
   const rentStale = rentRegion && rentAge > REGION_STALE_DAYS;
+  // Kayıtlı (sabitlenmiş) analiz eski veriyle açıldıysa ama mahallenin güncel
+  // kaydı varsa yeniden yapıştırmak gerekmez - analiz güncel veriye çekilir.
+  const freshLiveAvailable =
+    useSnapshot &&
+    !!liveSaleRegion &&
+    regionAgeDays(liveSaleRegion) <= REGION_STALE_DAYS &&
+    (!liveRentRegion || regionAgeDays(liveRentRegion) <= REGION_STALE_DAYS);
   const askUpdate = () => {
     setStaleReportPrompt(false);
     setPasteOpen(true);
@@ -2313,7 +2320,8 @@ export function AutoValuation({
                   {stale && `Satılık bölge fiyatı ${age} gün önce alındı. `}
                   {rentStale && `Kiralık bölge fiyatı ${rentAge} gün önce alındı. `}
                   TCMB endeksi yaklaşık 2 ay geriden gelir ve il ortalamasıdır - güncel tahmin için
-                  Sahibinden'deki aynı aramayı yeniden yapıştırın.
+                  Sahibinden'deki aynı aramayı yeniden yapıştırın. Güncellenene kadar PDF rapor
+                  kapalı.
                 </span>
                 {!pasteOpen && (
                   <button type="button" style={{ fontSize: 12 }} onClick={askUpdate}>
@@ -2678,10 +2686,19 @@ export function AutoValuation({
               type="button"
               style={{ fontSize: 12.5 }}
               disabled={!!reportBlock}
-              title={reportBlock || ""}
+              title={
+                reportBlock ||
+                (stale || rentStale
+                  ? `Bölge verisi ${REGION_STALE_DAYS} günden eski - önce güncelleyin`
+                  : "")
+              }
               onClick={() => (stale || rentStale ? setStaleReportPrompt(true) : runReport())}
             >
-              <i className="ti ti-file-type-pdf" aria-hidden="true" /> PDF rapor
+              <i
+                className={`ti ${stale || rentStale ? "ti-lock" : "ti-file-type-pdf"}`}
+                aria-hidden="true"
+              />{" "}
+              PDF rapor
             </button>
             {onSaveValuation && (
               <button
@@ -2865,27 +2882,40 @@ export function AutoValuation({
 
       {staleReportPrompt && (
         <Modal title="Bölge fiyatı eski" onClose={() => setStaleReportPrompt(false)}>
+          {/* Kullanıcı kararı (1 Ara): eski veriyle müşteriye rapor ÇIKMAZ - uyarı
+              yetmiyordu, "yine de" ile yanlış olma ihtimali yüksek rapor veriliyordu. */}
           <p
             style={{ fontSize: 14, color: "var(--text-secondary)", lineHeight: 1.5, marginTop: 0 }}
           >
-            Bu rapordaki bölge fiyatı {Math.max(stale ? age : 0, rentStale ? rentAge : 0)} gün önce
-            alınmış ilanlara dayanıyor. Mal sahibine vermeden önce aynı aramayı yeniden yapıştırıp
-            güncellemeniz önerilir. Rapor yine de alınırsa veri tarihi raporda yazar.
+            Bu analizdeki bölge fiyatı {Math.max(stale ? age : 0, rentStale ? rentAge : 0)} gün önce
+            alınmış ilanlara dayanıyor. {REGION_STALE_DAYS} günden eski veriyle mal sahibine rapor
+            verilmez - fiyatlar bu sürede değişmiş olabilir.{" "}
+            {freshLiveAvailable
+              ? "Mahallenin güncel verisi var: analizi güncel verilerle güncelleyip raporu alın."
+              : "Sahibinden'deki aynı aramayı yeniden yapıştırın (1-2 dakika), sonra raporu alın."}
           </p>
           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
-            <button type="button" onClick={runReport}>
-              Yine de rapor al
+            <button type="button" onClick={() => setStaleReportPrompt(false)}>
+              Kapat
             </button>
             <button
               type="button"
-              onClick={askUpdate}
+              onClick={
+                freshLiveAvailable
+                  ? () => {
+                      setStaleReportPrompt(false);
+                      setLive(true);
+                      setRefreshRequested(true);
+                    }
+                  : askUpdate
+              }
               style={{
                 background: "var(--fill-accent)",
                 color: "var(--on-accent)",
                 border: "none",
               }}
             >
-              Önce bölgeyi güncelle
+              {freshLiveAvailable ? "Güncel verilerle güncelle" : "Bölgeyi güncelle"}
             </button>
           </div>
         </Modal>

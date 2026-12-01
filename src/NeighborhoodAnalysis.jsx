@@ -441,10 +441,16 @@ function Analysis({ a, agent, onReport, onUpdate }) {
               }}
             >
               <button type="button" style={{ fontSize: 12.5 }} onClick={() => share("pdf")}>
-                <i className="ti ti-file-type-pdf" aria-hidden="true" /> PDF rapor
+                <i className={`ti ${stale ? "ti-lock" : "ti-file-type-pdf"}`} aria-hidden="true" />{" "}
+                PDF rapor
               </button>
-              <button type="button" className="nb-wa" onClick={() => share("wa")}>
-                <i className="ti ti-brand-whatsapp" aria-hidden="true" /> WhatsApp
+              <button
+                type="button"
+                className={`nb-wa${stale ? " is-locked" : ""}`}
+                onClick={() => share("wa")}
+              >
+                <i className={`ti ${stale ? "ti-lock" : "ti-brand-whatsapp"}`} aria-hidden="true" />{" "}
+                WhatsApp
               </button>
             </span>
           )}
@@ -456,8 +462,8 @@ function Analysis({ a, agent, onReport, onUpdate }) {
               <i className="ti ti-alert-triangle" aria-hidden="true" />{" "}
               {saleAge > REGION_STALE_DAYS && `Satılık ilan verisi ${saleAge} gün önce alındı. `}
               {rentAge > REGION_STALE_DAYS && `Kiralık ilan verisi ${rentAge} gün önce alındı. `}
-              Fiyatlar bu sürede değişmiş olabilir - mal sahibine vermeden önce Sahibinden'deki aynı
-              aramayı yeniden yapıştırın.
+              Fiyatlar bu sürede değişmiş olabilir - güncellenene kadar PDF ve WhatsApp kapalı.
+              Sahibinden'deki aynı aramayı yeniden yapıştırın.
               {a.todayUnit && ` TCMB endeksiyle bugüne taşınmış tahmin: ${fmtUnit(a.todayUnit)}.`}
             </span>
             <button type="button" onClick={onUpdate}>
@@ -476,21 +482,13 @@ function Analysis({ a, agent, onReport, onUpdate }) {
               }}
             >
               Bu {pending === "pdf" ? "rapor" : "özet"} {staleDays} gün önce alınmış ilanlara
-              dayanıyor. Müşteriye göndermeden önce aynı aramayı yeniden yapıştırıp güncellemeniz
-              önerilir. Yine de gönderilirse veri tarihi {pending === "pdf" ? "raporda" : "mesajda"}{" "}
-              yazar.
+              dayanıyor. {REGION_STALE_DAYS} günden eski veriyle müşteriye rapor verilmez - fiyatlar
+              bu sürede değişmiş olabilir. Sahibinden'deki aynı aramayı yeniden yapıştırın (1-2
+              dakika), sonra gönderin.
             </p>
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
-              <button
-                type="button"
-                onClick={() => {
-                  const kind = pending;
-                  setPending(null);
-                  if (kind === "pdf") onReport();
-                  else sendWhatsApp();
-                }}
-              >
-                Yine de {pending === "pdf" ? "rapor al" : "gönder"}
+              <button type="button" onClick={() => setPending(null)}>
+                Kapat
               </button>
               <button
                 type="button"
@@ -504,7 +502,7 @@ function Analysis({ a, agent, onReport, onUpdate }) {
                   border: "none",
                 }}
               >
-                Önce güncelle
+                Şimdi güncelle
               </button>
             </div>
           </Modal>
