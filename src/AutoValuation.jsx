@@ -34,6 +34,7 @@ import {
   closedTransactions,
   officeAskingDiscount,
   AVM_FACTOR_LABELS,
+  accuracyLevel,
   CONDITION_OPTIONS,
   VIEW_OPTIONS,
   estimateValue,
@@ -86,6 +87,29 @@ function SectionHead({ num, icon, title, children }) {
 }
 
 // Üç değer + aralık bandı: işaret piyasa değerinin düşük-üst arasındaki yeri.
+function UncertaintyNote({ u }) {
+  return (
+    <div
+      className={`val-acc is-${u.level === "low" ? "danger" : "warning"}`}
+      style={{ marginTop: 10 }}
+    >
+      <i className="ti ti-arrows-horizontal" aria-hidden="true" />
+      <span>
+        <b>
+          Olası değer aralığı: {formatTL(u.low)} - {formatTL(u.high)}
+        </b>
+        <br />
+        Neden geniş: bu mahallede benzer {u.tested} ilanın her biri diğerlerinden tahmin edildiğinde
+        tahminlerin %80&apos;i ±%{pct1(u.p80)} içinde kaldı. Eldeki ilan verisi bu evin değerini
+        daha dar bir aralıkta bilemiyor. Hızlı satış ve üst fiyat fiyatlama önerisidir; gerçek değer
+        bu aralığın herhangi bir yerinde olabilir. Benzemeyen emsalleri çıkarmak ve evin
+        özelliklerini (durum, bahçe, köşe vb.) girmek aralığı daraltır.
+      </span>
+      <InfoTip text="İsabet nasıl ölçülüyor: mahalledeki en benzer ilanların her biri, kendisi dışarıda bırakılıp aynı yöntemle tahmin ediliyor ve tahmin o ilanın gerçek fiyatıyla karşılaştırılıyor. Tahminlerin %80'i ±%7 içindeyse isabet yüksek (hedef: 5,35 milyon çıkan ev en az 5 milyona satılmalı), ±%12'ye kadar orta (hızlı satış - üst fiyat aralığının en geniş hali), daha fazlası düşük. Aralık ancak ölçülen hata hızlı satış - üst fiyat aralığını aşınca gösterilir." />
+    </div>
+  );
+}
+
 function ValueBand({ value, unit }) {
   const span = value.high - value.low;
   const pos = span > 0 ? ((value.mid - value.low) / span) * 100 : 50;
@@ -124,7 +148,7 @@ const pct1 = (x) => String(Math.round(x * 1000) / 10).replace(".", ",");
 // benzemeyeni çıkarınca hem değer hem isabet yeniden hesaplanır.
 function CompsPanel({ ageBasis, excludeIds, onToggle, onResetExcluded, fullListings }) {
   const acc = ageBasis.accuracy;
-  const tone = !acc ? "info" : acc.p80 <= 0.07 ? "success" : acc.p80 <= 0.12 ? "warning" : "danger";
+  const tone = { high: "success", mid: "warning", low: "danger" }[accuracyLevel(acc)] || "info";
   const maxW = Math.max(...ageBasis.comps.map((c) => c.weight));
   const excludedRows = fullListings.filter((l) => excludeIds.includes(l.id));
   return (
@@ -3024,6 +3048,7 @@ export function AutoValuation({
             ))
           )}
           <ValueBand value={result.value} unit={result.unit} />
+          {result.uncertainty && <UncertaintyNote u={result.uncertainty} />}
           {result.rent && (
             <p style={{ fontSize: 12.5, margin: "8px 0 0" }}>
               Tahmini aylık kira (boş teslimde piyasa kirası):{" "}

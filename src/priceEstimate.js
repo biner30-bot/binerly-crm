@@ -319,6 +319,15 @@ export function measuredAccuracy(pool, subject, n = 12) {
   };
 }
 
+// Eşikler kullanıcının hedefinden: "5,35 çıkan ev en az 5'e satılmalı" (~%7).
+// %12, fiyat aralığının (hızlı satış - üst fiyat) olabileceği en geniş yarı
+// genişlik - isabet bunu aşınca aralık belirsizliği artık kapsamıyor.
+export const ACCURACY_HIGH = 0.07;
+export const ACCURACY_MID = 0.12;
+export const accuracyLevel = (acc) =>
+  !acc ? null : acc.p80 <= ACCURACY_HIGH ? "high" : acc.p80 <= ACCURACY_MID ? "mid" : "low";
+const UNCERTAINTY_MAX = 0.6;
+
 export function weightedMedian(values, weights) {
   const rows = values.map((v, i) => [v, weights[i]]).sort((a, b) => a[0] - b[0]);
   const total = rows.reduce((s, r) => s + r[1], 0);
@@ -984,6 +993,21 @@ export function estimateValue({
     },
     factors: f,
   };
+  // Hızlı satış / üst fiyat bir fiyatlama stratejisi; bilinemeyen değer onlara
+  // yayılırsa "hızlı satış" gereksiz düşük çıkar. Ölçülen hata aralığı aşıyorsa
+  // ayrıca "olası değer aralığı" verilir: benzer evlerin %80'inde hata bu kadar.
+  const acc = ageBasis.accuracy;
+  if (acc && acc.p80 > spread) {
+    const u = Math.min(UNCERTAINTY_MAX, acc.p80);
+    result.uncertainty = {
+      low: roundTo(mid * (1 - u), 10000),
+      high: roundTo(mid * (1 + u), 10000),
+      p80: acc.p80,
+      p50: acc.p50,
+      tested: acc.tested,
+      level: accuracyLevel(acc),
+    };
+  }
   if (rentRegion) {
     const rIdx = indexFactor(marketIndex || [], rentRegion.city || subject.city, rentRegion.asOf);
     const rentUnit =
