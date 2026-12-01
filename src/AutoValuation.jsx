@@ -190,6 +190,13 @@ function subjectFrom(p) {
       view: Array.isArray(d.view) ? d.view : d.view ? String(d.view).split(/,\s*/) : [],
       condition: d.condition || "",
       heating: d.heating || "",
+      usage: d.usage || "",
+      eviction_commitment: d.eviction_commitment || "",
+      deed_status: d.deed_status || "",
+      occupancy_permit: d.occupancy_permit || "",
+      credit_eligible: d.credit_eligible || "",
+      corner: d.corner || "",
+      current_rent: d.current_rent ?? "",
     },
     address: {
       street: p?.address || "",
@@ -862,9 +869,38 @@ function SubjectForm({ s, setS, regionPrices = [], missing = new Set(), hideLoca
         {select("in_site", "Site içinde", optionsFor("in_site"))}
         {select("heating", "Isıtma", optionsFor("heating"))}
       </div>
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
         {checks("facade", "Cephe", optionsFor("facade"))}
         {checks("view", "Manzara", VIEW_OPTIONS)}
+        {select("corner", "Köşe konum", optionsFor("corner"), "0 1 120px")}
+      </div>
+      <div className="val-subhead" style={{ margin: "10px 0 4px" }}>
+        Tapu ve kullanım durumu
+      </div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        {select("deed_status", "Tapu", optionsFor("deed_status"), "1 1 160px")}
+        {select("occupancy_permit", "İskan", optionsFor("occupancy_permit"), "1 1 100px")}
+        {select("credit_eligible", "Krediye uygun", optionsFor("credit_eligible"), "1 1 120px")}
+        {select("usage", "Kullanım", optionsFor("usage"), "1 1 120px")}
+        {s.details.usage === "Kiracılı" &&
+          select(
+            "eviction_commitment",
+            "Tahliye taahhüdü",
+            optionsFor("eviction_commitment"),
+            "1 1 140px",
+          )}
+        {s.details.usage === "Kiracılı" && (
+          <div style={{ flex: "1 1 140px" }}>
+            {lbl("current_rent", "Mevcut kira (TL/ay)")}
+            <input
+              type="number"
+              min="0"
+              value={s.details.current_rent ?? ""}
+              onChange={(e) => setD("current_rent", e.target.value)}
+              style={{ width: "100%" }}
+            />
+          </div>
+        )}
       </div>
     </>
   );
@@ -2738,9 +2774,39 @@ export function AutoValuation({
           <ValueBand value={result.value} unit={result.unit} />
           {result.rent && (
             <p style={{ fontSize: 12.5, margin: "8px 0 0" }}>
-              Tahmini aylık kira: <b>{formatTL(result.rent.monthly)}</b>
+              Tahmini aylık kira (boş teslimde piyasa kirası):{" "}
+              <b>{formatTL(result.rent.monthly)}</b>
               {result.rent.paybackYears &&
-                ` · geri dönüş süresi ~${result.rent.paybackYears.toFixed(1)} yıl`}
+                ` · geri dönüş süresi ~${result.rent.paybackYears.toFixed(1).replace(".", ",")} yıl`}
+              {result.rent.multiplierMonths &&
+                ` · mahallenin kira çarpanı ${Math.round(result.rent.multiplierMonths)} ay`}
+            </p>
+          )}
+          {result.rent?.incomeValue && (
+            <div className="val-formula" style={{ marginTop: 6 }}>
+              <span>
+                Mevcut kira <b>{formatTL(result.rent.currentRent)}</b>
+              </span>
+              <i className="ti ti-x" aria-hidden="true" />
+              <span>{Math.round(result.rent.multiplierMonths)} ay (mahalle çarpanı)</span>
+              <i className="ti ti-equal" aria-hidden="true" />
+              <span className="is-result">
+                <b>{formatTL(result.rent.incomeValue)}</b>
+              </span>
+              <small>
+                Gelir yaklaşımı: kiracıyla satılırsa yatırımcının mevcut kiraya göre ödeyeceği fiyat
+                - piyasa değerinin{" "}
+                {Math.abs(Math.round((result.rent.incomeValue / result.value.mid - 1) * 100))}%{" "}
+                {result.rent.incomeValue < result.value.mid ? "altında" : "üstünde"}.
+                {result.rent.currentRent < result.rent.monthly * 0.85 &&
+                  " Mevcut kira piyasa kirasının belirgin altında - tahliye taahhüdü yoksa alıcı bu rakama yakın teklif verebilir."}
+              </small>
+            </div>
+          )}
+          {!result.rent && s.details.usage === "Kiracılı" && Number(s.details.current_rent) > 0 && (
+            <p style={{ fontSize: 11.5, color: "var(--text-muted)", margin: "6px 0 0" }}>
+              Mevcut kirayla yatırımcı değeri için mahallenin kiralık arama sonucunu da yapıştırın
+              (kira çarpanı oradan hesaplanır).
             </p>
           )}
           <div className="val-formula">

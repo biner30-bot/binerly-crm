@@ -151,6 +151,7 @@ export const PROPERTY_DETAIL_FIELDS = [
   },
   { group: "bina", key: "site_name", label: "Site adı", type: "text" },
   { group: "bina", key: "dues", label: "Aidat (TL)", type: "number" },
+  { group: "bina", key: "corner", label: "Köşe konum", type: "select", options: ["Evet", "Hayır"] },
   {
     group: "bina",
     key: "facade",
@@ -190,6 +191,21 @@ export const PROPERTY_DETAIL_FIELDS = [
     label: "Kullanım durumu",
     type: "select",
     options: ["Boş", "Kiracılı", "Mülk Sahibi"],
+  },
+  {
+    group: "ic",
+    key: "eviction_commitment",
+    label: "Kiracının tahliye taahhüdü",
+    type: "select",
+    options: ["Var", "Yok"],
+    only: ["satilik"],
+  },
+  {
+    group: "ic",
+    key: "current_rent",
+    label: "Mevcut kira (TL/ay, kiracılıysa)",
+    type: "number",
+    only: ["satilik"],
   },
   {
     group: "tapu",

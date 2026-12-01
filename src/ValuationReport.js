@@ -413,7 +413,7 @@ ${footer(1)}
 <div class="card mid"><div class="l">Piyasa değeri</div><div class="v">${esc(formatTL(result.value.mid))}</div><div class="s">${unit(result.unit)}</div></div>
 <div class="card"><div class="l">Üst fiyat</div><div class="v">${esc(formatTL(result.value.high))}</div><div class="s">pazarlama süresi uzayabilir</div></div>
 </div>
-${result.rent ? `<div class="cards" style="margin-top:8px"><div class="card"><div class="l">Tahmini aylık kira</div><div class="v">${esc(formatTL(result.rent.monthly))}</div></div>${result.rent.paybackYears ? `<div class="card"><div class="l">Kira ile geri dönüş süresi</div><div class="v">${esc(result.rent.paybackYears.toFixed(1))} yıl</div></div>` : ""}</div>` : ""}
+${result.rent ? `<div class="cards" style="margin-top:8px"><div class="card"><div class="l">Tahmini aylık kira</div><div class="v">${esc(formatTL(result.rent.monthly))}</div></div>${result.rent.paybackYears ? `<div class="card"><div class="l">Kira ile geri dönüş süresi</div><div class="v">${esc(result.rent.paybackYears.toFixed(1).replace(".", ","))} yıl</div></div>` : ""}${result.rent.incomeValue ? `<div class="card"><div class="l">Mevcut kirayla yatırımcı değeri</div><div class="v">${esc(formatTL(result.rent.incomeValue))}</div><div class="s">${esc(formatTL(result.rent.currentRent))} × ${Math.round(result.rent.multiplierMonths)} ay</div></div>` : ""}</div>` : ""}
 <div class="band">Konut özellikleri</div>
 <div class="cols">${featTable(features.slice(0, half))}${featTable(features.slice(half))}</div>
 <div class="band">Değere etki eden özellikler</div>

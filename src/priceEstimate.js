@@ -509,6 +509,16 @@ export const AVM_FACTOR_DEFAULTS = {
   conditionNeedsWork: -10,
   heatingWeak: -6,
   heatingFloor: 2,
+  // Hukuki/kullanım durumu - başlangıç varsayımları, ayardan değiştirilebilir.
+  // Kredi çekilemeyen daire alıcı havuzunu daraltır; hisseli/iskansız/irtifaklı
+  // tapu çoğu zaman krediye engel olduğundan bunlardan en ağırı tek kalem uygulanır.
+  deedShared: -15,
+  deedEasement: -3,
+  noOccupancyPermit: -7,
+  noCredit: -10,
+  tenantNoEviction: -12,
+  tenantWithEviction: -3,
+  cornerPlot: 2,
   rentDiscountPercent: 3,
 };
 
@@ -540,6 +550,13 @@ export const AVM_FACTOR_LABELS = {
   conditionNeedsWork: "Durum: tadilat gerekli",
   heatingWeak: "Isıtma: soba / yok",
   heatingFloor: "Isıtma: yerden",
+  deedShared: "Hisseli / kooperatif tapu",
+  deedEasement: "Kat irtifaklı tapu",
+  noOccupancyPermit: "İskan yok",
+  noCredit: "Krediye uygun değil",
+  tenantNoEviction: "Kiracılı, tahliye taahhüdü yok",
+  tenantWithEviction: "Kiracılı, tahliye taahhüdü var",
+  cornerPlot: "Köşe konum",
   rentDiscountPercent: "Kira ilanı pazarlık payı (%)",
 };
 
@@ -592,7 +609,7 @@ function floorAdjustment(floor, totalFloors, f) {
 const asList = (v) => (Array.isArray(v) ? v : v ? String(v).split(/,\s*/) : []);
 
 // Konu dairenin tipik daireden farkları - her kalem ayrı, raporda gösterilir.
-export function featureAdjustments(subject, region, rawFactors) {
+export function featureAdjustments(subject, region, rawFactors, { forRent = false } = {}) {
   const f = { ...AVM_FACTOR_DEFAULTS, ...(rawFactors || {}) };
   const d = subject.details || {};
   const adj = [];
@@ -657,6 +674,42 @@ export function featureAdjustments(subject, region, rawFactors) {
     adj.push({ label: `Isıtma: ${d.heating.toLocaleLowerCase("tr")}`, percent: f.heatingWeak });
   else if (d.heating === "Yerden Isıtma")
     adj.push({ label: "Yerden ısıtma", percent: f.heatingFloor });
+  if (d.corner === "Evet") adj.push({ label: "Köşe konum", percent: f.cornerPlot });
+
+  // Piyasa kirası (boş teslim) tapu ve mevcut kiracıdan etkilenmez - sadece satışta.
+  if (!forRent) {
+    // Tapu/iskan/kredi aynı kökten (yasal eksik -> kredi çıkmaz) - toplanırsa
+    // aynı kusur iki üç kez düşülürdü. En ağır olan tek kalem, sebepleriyle.
+    const legal = [
+      ["Hisseli Tapu", "Kooperatif Hisseli Tapu", "Tapu Kaydı Yok"].includes(d.deed_status) && {
+        why: d.deed_status.toLocaleLowerCase("tr"),
+        percent: Number(f.deedShared),
+      },
+      d.deed_status === "Kat İrtifaklı" && {
+        why: "kat irtifaklı",
+        percent: Number(f.deedEasement),
+      },
+      d.occupancy_permit === "Yok" && { why: "iskan yok", percent: Number(f.noOccupancyPermit) },
+      d.credit_eligible === "Hayır" && { why: "krediye uygun değil", percent: Number(f.noCredit) },
+    ].filter((x) => x && x.percent);
+    if (legal.length) {
+      const worst = Math.min(...legal.map((x) => x.percent));
+      adj.push({ label: `Yasal durum: ${legal.map((x) => x.why).join(", ")}`, percent: worst });
+    }
+    // Kiracılı daire boş teslim edilemez: taahhüt yoksa alıcı sadece yatırımcı.
+    if (d.usage === "Kiracılı")
+      adj.push(
+        d.eviction_commitment === "Var"
+          ? { label: "Kiracılı (tahliye taahhüdü var)", percent: f.tenantWithEviction }
+          : {
+              label:
+                d.eviction_commitment === "Yok"
+                  ? "Kiracılı (tahliye taahhüdü yok)"
+                  : "Kiracılı (tahliye taahhüdü belirtilmedi - yok sayıldı)",
+              percent: f.tenantNoEviction,
+            },
+      );
+  }
   return adj.filter((a) => Number(a.percent));
 }
 
@@ -791,7 +844,7 @@ export function estimateValue({
     const rIdx = indexFactor(marketIndex || [], rentRegion.city || subject.city, rentRegion.asOf);
     const rentUnit =
       rentRegion.medianM2 * rIdx.factor * (1 - Number(f.rentDiscountPercent || 0) / 100);
-    const rentAdj = featureAdjustments(s, rentRegion, f);
+    const rentAdj = featureAdjustments(s, rentRegion, f, { forRent: true });
     const rentTotal = Math.max(
       -40,
       Math.min(
@@ -800,10 +853,20 @@ export function estimateValue({
       ),
     );
     const rent = roundTo(rentUnit * (1 + rentTotal / 100) * gross, 500);
+    // Gelir yaklaşımı: mahallenin kira çarpanı (satış m² / kira m², ay). Daire
+    // kiracılıysa mevcut kirayla yatırımcı değeri ayrıca hesaplanır - boş teslim
+    // edilemeyen dairenin alıcısı onu kirasına göre fiyatlar. Bağımsız bir kontrol
+    // olduğu için değere karıştırılmaz, yanında gösterilir.
+    const multiplierMonths = rentUnit > 0 ? saleUnit / rentUnit : null;
+    const currentRent = Number(subject.details?.current_rent) || null;
     result.rent = {
       monthly: rent,
       region: rentRegion,
       paybackYears: rent ? mid / (rent * 12) : null,
+      multiplierMonths,
+      currentRent,
+      incomeValue:
+        currentRent && multiplierMonths ? roundTo(currentRent * multiplierMonths, 10000) : null,
     };
   }
   return result;
