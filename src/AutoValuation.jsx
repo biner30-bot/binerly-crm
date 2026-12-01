@@ -2639,7 +2639,17 @@ export function AutoValuation({
             ageBasis?.enough && (
               <p style={{ fontSize: 12, color: "var(--text-success)", margin: "0 0 8px" }}>
                 <i className="ti ti-circle-check" aria-hidden="true" /> Baz fiyat dairenin yaşına
-                yakın {ageBasis.nearCount} emsal ilandan ({ageBasis.bands.join(", ")}) hesaplandı.
+                {ageBasis.sizeMatched
+                  ? ` ve büyüklüğüne (${ageBasis.sizeRange[0]}-${ageBasis.sizeRange[1]} m²) yakın ${ageBasis.basisCount}`
+                  : ` yakın ${ageBasis.nearCount}`}{" "}
+                emsal ilandan ({ageBasis.bands.join(", ")}) hesaplandı.
+                {!ageBasis.sizeMatched && ageBasis.subjectAge != null && (
+                  <span style={{ color: "var(--text-warning)" }}>
+                    {" "}
+                    Benzer büyüklükte yeterli emsal yok - küçük ve büyük daireler birlikte
+                    kullanıldı, büyüklük farkı düzeltmeyle kapatıldı.
+                  </span>
+                )}
                 {ageBasis.nearCount < RECOMMENDED_NEAR_AGE_LISTINGS && (
                   <span style={{ color: "var(--text-warning)" }}>
                     {" "}

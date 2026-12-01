@@ -244,6 +244,9 @@ export const MIN_NEAR_AGE_LISTINGS = 5;
 // Hedef sayı: 5 ile de hesaplanır ama ortanca birkaç uç ilanla kolayca
 // kayar; kullanıcı 15'i "gereken" olarak göstermek istedi.
 export const RECOMMENDED_NEAR_AGE_LISTINGS = 15;
+// Benzer büyüklük: dairenin brüt m²'sinin 0,7-1,4 katı (55 m² için 39-77 m²).
+export const SIZE_MATCH_MIN = 0.7;
+export const SIZE_MATCH_MAX = 1.4;
 
 export function nearAgeListings(listings, subjectAge) {
   const a = subjectAge === "" || subjectAge == null ? null : Number(subjectAge);
@@ -677,7 +680,18 @@ export function estimateValue({
   // Dairenin yaşına yakın yeterli emsal varsa baz fiyat sadece onlardan
   // hesaplanır; yaş düzeltmesi yalnızca kalan küçük farkı kapatır.
   const near = nearAgeListings(saleRegion.listings, subject.buildingAge);
-  const nearSummary = near.length >= MIN_NEAR_AGE_LISTINGS ? summarizeListings(near) : null;
+  // Yaşa yakın emsaller büyüklükçe de benzer olmalı: küçük dairenin m² fiyatı
+  // belirgin yüksek (Mevlana'da 1+1 ~82 bin, aynı yaştaki 3+1 ~48 bin TL/m²);
+  // büyüklük düzeltmesi ±%12 ile sınırlı olduğu için karışık emsalle eski bir
+  // 1+1 %28 düşük çıkıyordu. Yeterliyse sadece benzer büyüklüktekiler alınır.
+  // Gerçek ilanlarla birini-dışarıda-bırak testinde sistematik sapmayı çoğu
+  // grupta azalttı (1 Ara 2026).
+  const sized = near.filter(
+    (l) => l.m2 >= gross * SIZE_MATCH_MIN && l.m2 <= gross * SIZE_MATCH_MAX,
+  );
+  const useSized = sized.length >= MIN_NEAR_AGE_LISTINGS;
+  const basis = useSized ? sized : near;
+  const nearSummary = basis.length >= MIN_NEAR_AGE_LISTINGS ? summarizeListings(basis) : null;
   const fullRegion = saleRegion;
   if (nearSummary) {
     saleRegion = {
@@ -687,8 +701,9 @@ export function estimateValue({
       q3M2: nearSummary.q3M2,
       medianArea: nearSummary.medianArea,
       listingCount: nearSummary.listingCount,
-      listings: near,
+      listings: basis,
       nearAge: true,
+      sizeMatched: useSized,
       fallbackAgeSlope: ageStats(fullRegion.listings).ageSlope,
     };
   }
@@ -698,8 +713,13 @@ export function estimateValue({
         ? null
         : Number(subject.buildingAge),
     nearCount: near.length,
+    sizeMatched: useSized,
+    basisCount: basis.length,
+    sizeRange: useSized
+      ? [Math.round(gross * SIZE_MATCH_MIN), Math.round(gross * SIZE_MATCH_MAX)]
+      : null,
     enough: !!nearSummary,
-    bands: [...new Set(near.map((l) => l.ageBand).filter(Boolean))],
+    bands: [...new Set(basis.map((l) => l.ageBand).filter(Boolean))],
   };
   const idx = indexFactor(marketIndex || [], saleRegion.city || subject.city, saleRegion.asOf);
   const askingUnit = saleRegion.medianM2 * idx.factor;
