@@ -105,7 +105,7 @@ function combine(records) {
 // Tukey 1.5×IQR ile uç m² fiyatları atılır (yanlış girilmiş m², lüks tek ilan).
 function clean(listings) {
   const valid = listings
-    .filter((l) => l.m2 >= 20 && l.price > 0)
+    .filter((l) => l.m2 >= 20 && l.price > 0 && !l.bargain)
     .map((l) => ({ ...l, unit: l.price / l.m2 }));
   const units = valid.map((l) => l.unit).sort((a, b) => a - b);
   if (units.length < 5) return { kept: valid, outliers: 0 };

@@ -162,10 +162,19 @@ function percentile(sorted, p) {
   return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
 }
 
+// Başlığında "kelepir" geçen ilan genelde bakımsız/sorunlu, piyasanın altında
+// fiyatlanmış evdir (kullanıcı örneği: ısıtması yok, krediye uygun değil,
+// harap müstakil) - emsal ve mahalle ortancasına katılmaz. Diğer ifadeler
+// ("acil", "tadilatlı" vb.) bilerek dahil değil: kullanıcı kararı, sadece kelepir.
+export const isBargainTitle = (title) =>
+  String(title || "")
+    .toLocaleLowerCase("tr")
+    .includes("kelepir");
+
 // Uç değerler (Tukey 1.5×IQR) atılır: "18.000.000 TL'lik sıfır bina" ya da
 // yanlış girilmiş m² ortalamayı tek başına kaydırmasın.
 export function summarizeListings(listings) {
-  const valid = listings.filter((l) => l.m2 >= 20 && l.price > 0);
+  const valid = listings.filter((l) => l.m2 >= 20 && l.price > 0 && !l.bargain);
   const units = valid.map((l) => l.price / l.m2).sort((a, b) => a - b);
   if (units.length === 0) return null;
   const q1 = percentile(units, 0.25);
@@ -184,6 +193,7 @@ export function summarizeListings(listings) {
     medianArea: Math.round(percentile(areas, 0.5)),
     listingCount: kept.length,
     outliers: valid.length - kept.length,
+    bargainCount: listings.filter((l) => l.bargain).length,
     ...ageStats(kept),
   };
 }
@@ -805,6 +815,9 @@ export function estimateValue({
     Number(subject.grossM2) || (Number(subject.netM2) ? Number(subject.netM2) * 1.2 : 0);
   if (!gross) return { error: "Dairenin m² bilgisini girin." };
   if (!saleRegion) return { error: "Bu mahalle için bölge fiyatı yok - aşağıdan ekleyin." };
+  const bargainCount = (saleRegion.listings || []).filter((l) => l.bargain).length;
+  if (bargainCount)
+    saleRegion = { ...saleRegion, listings: saleRegion.listings.filter((l) => !l.bargain) };
   const s = { ...subject, grossM2: Math.round(gross) };
   // Dairenin yaşına yakın yeterli emsal varsa baz fiyat sadece onlardan
   // hesaplanır; yaş düzeltmesi yalnızca kalan küçük farkı kapatır.
@@ -874,6 +887,7 @@ export function estimateValue({
       ? knn.map((c) => ({ ...c.listing, unit: c.listing.price / c.listing.m2, weight: c.weight }))
       : null,
     excludedCount: excluded.size,
+    bargainCount,
     accuracy: knn
       ? measuredAccuracy(pool, {
           m2: gross,

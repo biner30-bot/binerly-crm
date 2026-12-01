@@ -49,6 +49,7 @@ import {
   normalizePlace,
   unfilteredSearchTotal,
   todayCoverage,
+  isBargainTitle,
 } from "./priceEstimate";
 
 const DISCLAIMER =
@@ -196,6 +197,12 @@ function CompsPanel({ ageBasis, excludeIds, onToggle, onResetExcluded, fullListi
           <button type="button" style={{ fontSize: 11 }} onClick={onResetExcluded}>
             Tümünü geri al
           </button>
+        </div>
+      )}
+      {ageBasis.bargainCount > 0 && (
+        <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 6 }}>
+          Başlığında &quot;kelepir&quot; geçen {ageBasis.bargainCount} ilan emsal alınmadı - bu
+          ilanlar genelde bakımsız ya da sorunlu, piyasanın altında fiyatlanmış evlerdir.
         </div>
       )}
       {ageBasis.nearCount < RECOMMENDED_NEAR_AGE_LISTINGS && (
@@ -1081,9 +1088,8 @@ export function RegionPaste({
   // lastSeen: bugün hangi ilanların görüldüğü - ayrı ayrı yapıştırılan
   // sayfaların aramanın tamamını kapsayıp kapsamadığı buradan anlaşılır.
   const today = istanbulToday();
-  const incoming = draft
-    ? draft.parsed.listings.map(withAge).map((l) => ({ ...l, lastSeen: today }))
-    : [];
+  const stampPaste = (l) => ({ ...l, lastSeen: today, bargain: isBargainTitle(l.title) });
+  const incoming = draft ? draft.parsed.listings.map(withAge).map(stampPaste) : [];
   const draftListings = draft
     ? draft.merged
       ? mergeListings(draft.existing.listings, incoming)
@@ -1173,6 +1179,7 @@ export function RegionPaste({
         firstSeen,
         firstPrice,
         lastSeen,
+        bargain,
       }) => ({
         id,
         m2,
@@ -1185,6 +1192,7 @@ export function RegionPaste({
         firstSeen,
         firstPrice,
         lastSeen: lastSeen ?? null,
+        ...(bargain ? { bargain: true } : {}),
       }),
     ),
   });
@@ -1197,7 +1205,7 @@ export function RegionPaste({
         const existingG = latestRegion(regionPrices, base);
         const mergeableG =
           existingG && existingG.source === "ilan_yapistirma" && daysSince(existingG.asOf) <= 14;
-        const inc = g.listings.map(withAge).map((l) => ({ ...l, lastSeen: today }));
+        const inc = g.listings.map(withAge).map(stampPaste);
         const all = mergeableG ? mergeListings(existingG.listings, inc) : inc;
         return {
           base,
@@ -1483,8 +1491,11 @@ export function RegionPaste({
             {multiPage ? "Toplam" : "Bu sayfadan"} {draft.parsed.listings.length} ilan okundu
             {draft.merged ? `, önceki yapıştırmalarla birlikte ${draftListings.length} ilan` : ""}
             {draft.parsed.totalCount ? ` (bu aramada toplam ${draft.parsed.totalCount} ilan)` : ""}.
-            {summary.outliers > 0 && ` ${summary.outliers} uç değer hesaba katılmadı.`} Ortanca ilan
-            fiyatı <b>{fmtUnit(summary.medianM2)}</b>, tipik daire {summary.medianArea} m².
+            {summary.outliers > 0 && ` ${summary.outliers} uç değer hesaba katılmadı.`}
+            {summary.bargainCount > 0 &&
+              ` Başlığında "kelepir" geçen ${summary.bargainCount} ilan ayrı tutuldu.`}{" "}
+            Ortanca ilan fiyatı <b>{fmtUnit(summary.medianM2)}</b>, tipik daire {summary.medianArea}{" "}
+            m².
           </p>
           <Notices items={checkItems} />
           {coverage?.total != null &&
