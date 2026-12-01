@@ -14,6 +14,7 @@ import {
   streetViewUrl,
 } from "./geo";
 import { ageCoverage, bandForAge, pasteChecks, subjectChecks } from "./valuationChecks";
+import { stampFirstSeen } from "./neighborhoodStats";
 import { PROPERTY_DETAIL_FIELDS, PROPERTY_TYPE_OPTIONS, ROOM_COUNT_OPTIONS } from "./realEstate";
 import {
   AGE_BANDS,
@@ -981,16 +982,19 @@ export function RegionPaste({
     source: "ilan_yapistirma",
     searchUrl: normalizeSahibindenUrl(searchUrl) || existingRegion?.searchUrl || "",
     ...(moves !== undefined ? { marketMoves: moves } : {}),
-    listings: listings.map(({ id, m2, rooms, price, date, age, ageBand, neighborhood }) => ({
-      id,
-      m2,
-      rooms,
-      price,
-      date,
-      age: age ?? null,
-      ageBand: ageBand ?? null,
-      neighborhood: neighborhood ?? null,
-    })),
+    listings: stampFirstSeen(listings, regionPrices, istanbulToday()).map(
+      ({ id, m2, rooms, price, date, age, ageBand, neighborhood, firstSeen }) => ({
+        id,
+        m2,
+        rooms,
+        price,
+        date,
+        age: age ?? null,
+        ageBand: ageBand ?? null,
+        neighborhood: neighborhood ?? null,
+        firstSeen,
+      }),
+    ),
   });
 
   // Semt/çoklu mahalle aramasında her mahalle kendi bölgesi olur - karışık

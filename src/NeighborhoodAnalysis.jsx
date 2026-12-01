@@ -87,13 +87,142 @@ function whatsappText(a, agentName) {
       .filter((g) => !g.thin)
       .slice(0, 4)
       .map((g) => `${g.label}: ortanca ${formatTL(roundPrice(g.price))} (${fmtUnit(g.unit)})`),
-    a.days && `İlanlar ortalama ${nf(a.days.median)} gündür yayında`,
+    a.days?.tracked && `İlanlar ortanca en az ${nf(a.days.median)} gündür yayında`,
+    a.trend?.enough && a.trend.total.pct != null
+      ? `${fmtDate(a.trend.total.from)} tarihinden bu yana m² fiyatı: ${a.trend.total.pct >= 0 ? "+" : ""}%${dec(a.trend.total.pct)}`
+      : null,
     a.rent?.yieldPct && `Brüt kira getirisi: yıllık %${dec(a.rent.yieldPct)}`,
     "",
     `${a.count} güncel ilandan hesaplanmıştır; ilan fiyatı gerçekleşen satış fiyatı değildir.`,
     agentName ? `- ${agentName}` : null,
   ];
   return lines.filter((l) => l !== null && l !== undefined && l !== false).join("\n");
+}
+
+// Ortanca m² fiyatı zaman çizgisi; ilk ve son nokta etiketli.
+function TrendChart({ points }) {
+  const W = 640;
+  const H = 170;
+  const pad = { l: 8, r: 8, t: 22, b: 24 };
+  const t = points.map((p) => new Date(`${p.asOf}T00:00:00`).getTime());
+  const v = points.map((p) => p.medianM2);
+  const tMin = Math.min(...t);
+  const tMax = Math.max(...t);
+  const vMin = Math.min(...v) * 0.97;
+  const vMax = Math.max(...v) * 1.03;
+  const x = (i) => pad.l + ((t[i] - tMin) / (tMax - tMin || 1)) * (W - pad.l - pad.r);
+  const y = (val) => pad.t + ((vMax - val) / (vMax - vMin || 1)) * (H - pad.t - pad.b);
+  const line = points.map((p, i) => `${x(i).toFixed(1)},${y(p.medianM2).toFixed(1)}`).join(" ");
+  const area = `${x(0)},${H - pad.b} ${line} ${x(points.length - 1)},${H - pad.b}`;
+  const last = points.length - 1;
+  return (
+    <svg
+      viewBox={`0 0 ${W} ${H}`}
+      width="100%"
+      className="nb-trend"
+      role="img"
+      aria-label="Ortanca m² fiyatının zaman içindeki değişimi"
+    >
+      <polygon points={area} className="nb-trend-area" />
+      <polyline points={line} className="nb-trend-line" />
+      {points.map((p, i) => (
+        <circle
+          key={p.asOf}
+          cx={x(i)}
+          cy={y(p.medianM2)}
+          r={i === last ? 4.5 : 3}
+          className="nb-trend-dot"
+        >
+          <title>
+            {fmtDate(p.asOf)}: {fmtUnit(p.medianM2)} ({p.listingCount} ilan)
+          </title>
+        </circle>
+      ))}
+      {[0, last].map((i) => (
+        <g key={i}>
+          <text
+            x={x(i)}
+            y={y(points[i].medianM2) - 9}
+            textAnchor={i === 0 ? "start" : "end"}
+            className="nb-trend-val"
+          >
+            {nf(points[i].medianM2 / 1000)} bin
+          </text>
+          <text x={x(i)} y={H - 6} textAnchor={i === 0 ? "start" : "end"} className="nb-trend-date">
+            {fmtDate(points[i].asOf)}
+          </text>
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+function ChangeChip({ label, c }) {
+  if (!c || c.pct == null) return null;
+  const up = c.pct >= 0;
+  return (
+    <span
+      className={`val-chip ${up ? "is-accent" : "is-warning"}`}
+      title={`${fmtDate(c.from)} noktasına göre`}
+    >
+      <i className={`ti ${up ? "ti-trending-up" : "ti-trending-down"}`} aria-hidden="true" />
+      {label}: {up ? "+" : ""}%{dec(c.pct)}
+    </span>
+  );
+}
+
+function HistorySection({ a }) {
+  const tr = a.trend;
+  if (!tr) return null;
+  const pts = tr.points;
+  return (
+    <div style={box}>
+      <Head icon="ti-timeline" title="Mahalle geçmişi">
+        {pts.length > 0 && (
+          <span style={{ fontSize: 11.5, color: "var(--text-muted)", fontWeight: 400 }}>
+            {pts.length} güncelleme · {fmtDate(pts[0].asOf)} tarihinden beri
+          </span>
+        )}
+      </Head>
+      {pts.length >= 2 ? (
+        <>
+          <TrendChart points={pts} />
+          <div className="val-chips">
+            <ChangeChip label="Takip başından beri" c={tr.total} />
+            <ChangeChip label="Son 3 ay" c={tr.m3} />
+            <ChangeChip label="Son 6 ay" c={tr.m6} />
+            <ChangeChip label="Son 12 ay" c={tr.m12} />
+            {tr.stock.from != null && tr.stock.to != null && (
+              <span className="val-chip">
+                <i className="ti ti-stack-2" aria-hidden="true" />
+                İlan sayısı {tr.stock.from} → {tr.stock.to}
+              </span>
+            )}
+          </div>
+          {tr.rooms.length > 0 && (
+            <div className="val-chips">
+              {tr.rooms.map((r) => (
+                <ChangeChip key={r.label} label={r.label} c={r} />
+              ))}
+            </div>
+          )}
+          <p className="nb-note">
+            Her nokta bir güncellemedeki ortanca ilan m² fiyatıdır. Mahalle ortancası, ilanların oda
+            dağılımı değişince de kayabilir - oda tipine göre değişim daha sağlamdır.
+            {!tr.enough && " Noktalar arası 1 haftadan kısa, eğilim henüz anlamlı değil."}
+          </p>
+        </>
+      ) : (
+        <p className="nb-note" style={{ margin: 0 }}>
+          {pts.length === 1
+            ? `Takip ${fmtDate(pts[0].asOf)} tarihinde başladı (${fmtUnit(pts[0].medianM2)}). `
+            : ""}
+          Aynı aramayı 1-2 haftada bir "Güncelle" ile yeniden yapıştırın - her güncelleme bir nokta
+          ekler; fiyatın mahallede nasıl değiştiği burada ve PDF raporda grafik olarak görünür.
+        </p>
+      )}
+    </div>
+  );
 }
 
 export function NeighborhoodAnalysisTab({
@@ -107,7 +236,7 @@ export function NeighborhoodAnalysisTab({
 }) {
   const options = useMemo(() => neighborhoodOptions(regionPrices), [regionPrices]);
   const [selected, setSelected] = useState(readSelected);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(null);
   const select = (key) => {
     setSelected(key);
     try {
@@ -158,10 +287,14 @@ export function NeighborhoodAnalysisTab({
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
         {options.length > 0 && (
           <select
-            value={option?.key || ""}
+            value={adding === "new" ? "__new__" : option?.key || ""}
             onChange={(e) => {
+              if (e.target.value === "__new__") {
+                setAdding("new");
+                return;
+              }
               select(e.target.value);
-              setAdding(false);
+              setAdding(null);
             }}
             style={{ flex: "1 1 260px", maxWidth: 460 }}
             aria-label="Mahalle"
@@ -172,20 +305,44 @@ export function NeighborhoodAnalysisTab({
                 {o.district ? ` - ${o.district}` : ""} · {o.propertyType} · {fmtDate(o.latest)}
               </option>
             ))}
+            <option value="__new__">+ Yeni mahalle ekle</option>
           </select>
         )}
-        <button type="button" onClick={() => setAdding((v) => !v)}>
-          <i className="ti ti-clipboard-text" aria-hidden="true" />{" "}
-          {adding ? "Kapat" : options.length ? "Mahalle ekle / güncelle" : "Mahalle ekle"}
+        {options.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setAdding((v) => (v === "update" ? null : "update"))}
+            title="Aynı aramayı yeniden yapıştırın - fiyat geçmişine yeni nokta eklenir"
+          >
+            <i className="ti ti-refresh" aria-hidden="true" /> Güncelle
+          </button>
+        )}
+        <button
+          type="button"
+          className={adding === "new" ? undefined : "nb-new-btn"}
+          onClick={() => setAdding((v) => (v === "new" ? null : "new"))}
+        >
+          <i className={`ti ${adding === "new" ? "ti-x" : "ti-plus"}`} aria-hidden="true" />{" "}
+          {adding === "new" ? "Kapat" : "Yeni mahalle"}
         </button>
       </div>
 
       {(adding || options.length === 0) && (
         <div style={box}>
           <p style={{ fontSize: 12.5, color: "var(--text-secondary)", margin: "0 0 8px" }}>
-            Sahibinden'de mahalleyi ve emlak tipini seçip arama sonucunu (liste görünümü) Ctrl+A,
-            Ctrl+C ile kopyalayıp yapıştırın. Tüm sayfaları ve kiralık aramayı da eklerseniz sonuç
-            daha doğru olur. Eklenen mahalle Piyasa Analizi'nde de kullanılır.
+            {adding === "update" && option ? (
+              <>
+                <b>{option.neighborhood}</b> için Sahibinden'deki aynı aramayı yeniden açıp
+                yapıştırın. Her güncelleme mahallenin fiyat geçmişine bir nokta ekler ve ilanların
+                gerçek yayın süresi buradan ölçülür.
+              </>
+            ) : (
+              <>
+                Sahibinden'de yeni mahalleyi ve emlak tipini seçip arama sonucunu (liste görünümü)
+                Ctrl+A, Ctrl+C ile kopyalayıp yapıştırın. Tüm sayfaları ve kiralık aramayı da
+                eklerseniz sonuç daha doğru olur. Eklenen mahalle Piyasa Analizi'nde de kullanılır.
+              </>
+            )}
           </p>
           <RegionPaste
             regionPrices={regionPrices}
@@ -193,7 +350,7 @@ export function NeighborhoodAnalysisTab({
             onSaveRegion={onSaveRegion}
             notify={notify}
             onParsedLocation={(r) => {
-              setAdding(false);
+              setAdding(null);
               const key = [
                 normalizePlace(r.city),
                 normalizePlace(r.district),
@@ -308,7 +465,9 @@ function Analysis({ a, agent, onReport }) {
               )}
             </div>
 
-            <div className={`val-need nb-conf-box is-${c.tone}`}>
+            <div
+              className={`val-need nb-conf-box is-${c.tone}${c.tone === "success" ? " is-ok" : ""}`}
+            >
               <div className="val-need-head">
                 <i className="ti ti-shield-check" aria-hidden="true" style={{ color: toneVar }} />
                 <span>
@@ -377,6 +536,8 @@ function Analysis({ a, agent, onReport }) {
               <GroupRows rows={a.byAge} overall={a.medianUnit} />
               <p className="nb-note">
                 {a.agedCount}/{a.count} ilanın yaşı biliniyor.
+                {a.byAge.some((g) => g.mixAdjusted) &&
+                  " Oda tipine göre düzeltildi: 1+1'i çok olan grup, küçük dairenin m² fiyatı yüksek olduğu için pahalı görünmesin."}
               </p>
             </div>
           )}
@@ -410,18 +571,18 @@ function Analysis({ a, agent, onReport }) {
               <>
                 <span className="val-chip">
                   <i className="ti ti-clock" aria-hidden="true" />
-                  Ortanca {nf(a.days.median)} gündür yayında
+                  {a.days.tracked
+                    ? `Ortanca en az ${nf(a.days.median)} gündür yayında`
+                    : `İlan tarihi ortanca ${nf(a.days.median)} gün önce`}
                 </span>
-                <span
-                  className={`val-chip${a.days.over90 / a.days.total >= 0.3 ? " is-warning" : ""}`}
-                >
-                  <i className="ti ti-hourglass" aria-hidden="true" />
-                  {a.days.over90} ilan 90 günü geçti
-                </span>
-                <span className="val-chip">
-                  <i className="ti ti-sparkles" aria-hidden="true" />
-                  {a.days.last30} ilan son 30 günde girdi
-                </span>
+                {a.days.over90 != null && (
+                  <span
+                    className={`val-chip${a.days.over90 / a.days.total >= 0.3 ? " is-warning" : ""}`}
+                  >
+                    <i className="ti ti-hourglass" aria-hidden="true" />
+                    {a.days.over90} ilan 90 günü geçti
+                  </span>
+                )}
               </>
             )}
             {a.moves && (
@@ -450,6 +611,13 @@ function Analysis({ a, agent, onReport }) {
               {a.direction.label}: {a.direction.why}.
             </p>
           )}
+          {a.days && (
+            <p className="nb-note">
+              {a.days.tracked
+                ? `Yayın süresi ilanın ilk görüldüğü günden sayılır (takip ${fmtDate(a.days.trackedSince)} tarihinden beri). Sahibinden'deki tarih ilan yenilenince değiştiği için ona bakılmaz.`
+                : `Sahibinden'deki tarih ilan yenilenince değişir - bu sayı "evler ${nf(a.days.median)} günde satılıyor" demek değildir. Aynı arama 2 hafta boyunca güncellenince gerçek yayın süresi görünür.`}
+            </p>
+          )}
           {!a.moves && (
             <p className="nb-note">
               Aynı aramayı birkaç gün sonra tekrar yapıştırınca yeni gelen, fiyat düşüren ve kalkan
@@ -458,6 +626,8 @@ function Analysis({ a, agent, onReport }) {
           )}
         </div>
       )}
+
+      <HistorySection a={a} />
 
       <div className="nb-two">
         <div style={box}>
@@ -499,8 +669,8 @@ function Analysis({ a, agent, onReport }) {
             </>
           ) : (
             <p className="nb-note" style={{ margin: 0 }}>
-              Aynı mahallenin kiralık arama sonucunu da yapıştırın (yukarıdaki "Mahalle ekle");
-              kira, getiri ve geri dönüş süresi hesaplanır.
+              Aynı mahallenin kiralık arama sonucunu da yapıştırın (yukarıdaki "Güncelle" ile,
+              Sahibinden'de Kiralık seçerek); kira, getiri ve geri dönüş süresi hesaplanır.
             </p>
           )}
         </div>

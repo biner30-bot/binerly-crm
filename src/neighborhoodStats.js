@@ -201,16 +201,47 @@ export function analyzeNeighborhood({ option, properties = [], marketIndex = [],
   const saleUnit = medianUnit ? medianUnit * (1 - discount.percent / 100) : null;
 
   const ref = asOf || new Date().toISOString().slice(0, 10);
-  const days = kept.filter((l) => l.date).map((l) => dayDiff(l.date, ref));
+  const history = mergeHistory(option.sale);
+  const trackedSince = history.length ? history[0].asOf : null;
+  const trackedDays = trackedSince ? dayDiff(trackedSince, ref) : 0;
+  // Sahibinden tarihi ilan yenilenince değişir; gerçek yayın süresi ancak takip
+  // başladıktan sonra ilk görülme gününden ölçülebilir. Takip 14 günden kısaysa
+  // sadece ilan tarihi gösterilir ve öyle olduğu açıkça yazılır.
+  const tracked = trackedDays >= 14;
+  const days = kept
+    .map((l) => {
+      const start = tracked ? [l.firstSeen, l.date].filter(Boolean).sort()[0] : l.date;
+      return start ? dayDiff(start, ref) : null;
+    })
+    .filter((d) => d != null);
 
   const byRooms = [...new Set(kept.map((l) => roomsKey(l.rooms)).filter(Boolean))]
     .sort((a, b) => roomsOrder(a) - roomsOrder(b))
     .map((k) => ({ label: k, ...groupStats(kept.filter((l) => roomsKey(l.rooms) === k)) }));
 
+  // Yaş grubu oda dağılımına göre düzeltilir: 1+1 ağırlıklı bir yaş grubu, m²
+  // fiyatı yüksek olduğu için "yaşlı bina daha pahalı" gibi görünüyordu (gerçek
+  // rapor geri bildirimi). Her ilan kendi oda tipinin ortancasına oranlanır, grup
+  // değeri = mahalle ortancası × bu oranların ortancası.
+  const roomMedian = new Map(byRooms.filter((g) => !g.thin).map((g) => [g.label, g.unit]));
   const aged = kept.filter((l) => l.age != null);
   const byAge = AGE_GROUPS.map((g) => {
     const rows = aged.filter((l) => g.test(l.age));
-    return rows.length ? { label: g.label, ...groupStats(rows) } : null;
+    if (!rows.length) return null;
+    const ratios = rows
+      .map((l) => {
+        const base = roomMedian.get(roomsKey(l.rooms));
+        return base ? l.unit / base : null;
+      })
+      .filter((r) => r != null);
+    const stats = groupStats(rows);
+    return {
+      label: g.label,
+      ...stats,
+      rawUnit: stats.unit,
+      unit: ratios.length >= Math.ceil(rows.length / 2) ? medianUnit * median(ratios) : stats.unit,
+      mixAdjusted: ratios.length >= Math.ceil(rows.length / 2),
+    };
   }).filter(Boolean);
 
   const byArea = AREA_GROUPS.map((g) => {
@@ -288,7 +319,7 @@ export function analyzeNeighborhood({ option, properties = [], marketIndex = [],
   }
   if (age != null && age <= REGION_STALE_DAYS) {
     score += 1;
-    reasons.push(`${age} günlük veri`);
+    reasons.push(age === 0 ? "bugünkü veri" : `${age} günlük veri`);
   } else if (age != null) {
     reasons.push(`${age} gün önceki veri`);
     tips.push("Veri 30 günden eski - Sahibinden'deki aynı aramayı yeniden yapıştırın.");
@@ -309,6 +340,10 @@ export function analyzeNeighborhood({ option, properties = [], marketIndex = [],
       'Portföy "Satıldı" olunca gerçekleşen fiyatı girin - ilan fiyatı ile gerçek satış arasındaki fark ölçülür.',
     );
   }
+  if (history.length < 2)
+    tips.push(
+      "Aynı aramayı 1-2 haftada bir yeniden yapıştırın - mahallenin fiyat geçmişi ve ilanların gerçek yayın süresi birikir.",
+    );
   if (!rentInfo) tips.push("Kira getirisi için aynı mahallenin kiralık aramasını da yapıştırın.");
   const confidence =
     score >= 4
@@ -344,16 +379,122 @@ export function analyzeNeighborhood({ option, properties = [], marketIndex = [],
     days: days.length
       ? {
           median: median(days),
-          over90: days.filter((d) => d >= 90).length,
-          last30: days.filter((d) => d <= 30).length,
+          tracked,
+          trackedSince,
+          trackedDays,
+          // "90 günü geçen" ancak 90 gündür takip ediliyorsa anlamlı.
+          over90: tracked && trackedDays >= 90 ? days.filter((d) => d >= 90).length : null,
           total: days.length,
         }
       : null,
+    trend: trendOf(history, option.rent),
     moves: mv && mv.comparedWith > 0 ? mv : null,
     direction: marketDirection(mv),
     rent: rentInfo,
     closed,
     portfolio,
     confidence: { ...confidence, reasons, tips },
+  };
+}
+
+// ---- Mahalle geçmişi ----
+// Her bölge güncellemesinde saklanan özet. Oda tipine göre ortanca da tutulur:
+// mahalle ortancası 1+1 oranı değişince kayabilir, oda bazında trend daha sağlam.
+export function historySnapshot(region) {
+  const { kept } = clean(region.listings || []);
+  const rooms = {};
+  for (const k of new Set(kept.map((l) => roomsKey(l.rooms)).filter(Boolean))) {
+    const rows = kept.filter((l) => roomsKey(l.rooms) === k);
+    if (rows.length >= MIN_GROUP) rooms[k] = Math.round(median(rows.map((l) => l.unit)));
+  }
+  return {
+    asOf: region.asOf,
+    medianM2: region.medianM2 ?? null,
+    q1M2: region.q1M2 ?? null,
+    q3M2: region.q3M2 ?? null,
+    listingCount: region.listingCount ?? 0,
+    ...(Object.keys(rooms).length ? { rooms } : {}),
+  };
+}
+
+// Aynı gün ikinci kez yapıştırılırsa (2. sayfa vb.) o günün noktası güncellenir.
+const HISTORY_MAX = 120;
+export function appendHistory(prev, region) {
+  if (!region?.asOf || !region.medianM2) return prev || [];
+  const snap = historySnapshot(region);
+  const rest = (prev || []).filter((h) => h.asOf !== snap.asOf);
+  return [...rest, snap]
+    .sort((a, b) => String(a.asOf).localeCompare(String(b.asOf)))
+    .slice(-HISTORY_MAX);
+}
+
+// İlanın Binerly'de ilk görüldüğü gün. Sahibinden'deki tarih ilan yenilenince
+// değişir ("8 gündür yayında" diye her ilan taze görünüyordu) - gerçek yayın
+// süresi ilk görülme gününden sayılır. Ofisteki tüm kayıtlarda aynı ilan no aranır.
+export function stampFirstSeen(listings, regions, today) {
+  const known = new Map();
+  for (const r of regions || [])
+    for (const l of r.listings || [])
+      if (l.firstSeen && (!known.has(l.id) || l.firstSeen < known.get(l.id)))
+        known.set(l.id, l.firstSeen);
+  return listings.map((l) => {
+    const prev = [l.firstSeen, known.get(l.id)].filter(Boolean).sort()[0];
+    return { ...l, firstSeen: prev && prev < today ? prev : today };
+  });
+}
+
+// Ofisteki aynı mahalle kayıtlarının geçmişleri tek seride: aynı gün birden
+// fazla kayıt varsa daha çok ilana dayanan alınır.
+export function mergeHistory(records) {
+  const byDate = new Map();
+  for (const r of records || [])
+    for (const h of r.history || []) {
+      if (!h?.asOf || !h.medianM2) continue;
+      const d = String(h.asOf).slice(0, 10);
+      const cur = byDate.get(d);
+      if (!cur || (h.listingCount || 0) > (cur.listingCount || 0)) byDate.set(d, { ...h, asOf: d });
+    }
+  return [...byDate.values()].sort((a, b) => a.asOf.localeCompare(b.asOf));
+}
+
+const pctChange = (from, to) => (from && to ? (to / from - 1) * 100 : null);
+
+function trendOf(history, rentRecords) {
+  const rentHistory = mergeHistory(rentRecords);
+  if (history.length < 2) return { points: history, rentPoints: rentHistory, enough: false };
+  const first = history[0];
+  const last = history[history.length - 1];
+  const span = dayDiff(first.asOf, last.asOf);
+  // Son noktadan ~N gün önceki en yakın nokta; aralık N'nin yarısından kısaysa yok.
+  const back = (n) => {
+    const target = new Date(`${last.asOf}T00:00:00`).getTime() - n * 86400000;
+    const cand = history
+      .slice(0, -1)
+      .map((h) => ({ h, gap: Math.abs(new Date(`${h.asOf}T00:00:00`).getTime() - target) }))
+      .sort((a, b) => a.gap - b.gap)[0];
+    // Takip başlangıcına denk gelen dönem "başından beri" ile aynı - tekrar yazılmaz.
+    if (!cand || dayDiff(cand.h.asOf, last.asOf) < n * 0.75 || cand.h.asOf === first.asOf)
+      return null;
+    return { from: cand.h.asOf, pct: pctChange(cand.h.medianM2, last.medianM2) };
+  };
+  const rooms = Object.keys(last.rooms || {})
+    .map((k) => {
+      const base = history.find((h) => h.rooms?.[k] && h.asOf !== last.asOf);
+      return base
+        ? { label: k, from: base.asOf, pct: pctChange(base.rooms[k], last.rooms[k]) }
+        : null;
+    })
+    .filter(Boolean);
+  return {
+    points: history,
+    rentPoints: rentHistory,
+    enough: span >= 7,
+    span,
+    total: { from: first.asOf, pct: pctChange(first.medianM2, last.medianM2) },
+    m3: back(90),
+    m6: back(180),
+    m12: back(365),
+    stock: { from: first.listingCount, to: last.listingCount },
+    rooms,
   };
 }

@@ -37,6 +37,27 @@ function histogramSvg(h, medianUnit) {
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" xmlns="http://www.w3.org/2000/svg">${bars}</svg>`;
 }
 
+const signed = (p) => `${p >= 0 ? "+" : ""}%${dec(p)}`;
+
+function trendSvg(points) {
+  const W = 640;
+  const H = 160;
+  const pad = { l: 10, r: 10, t: 20, b: 24 };
+  const t = points.map((p) => new Date(`${p.asOf}T00:00:00`).getTime());
+  const v = points.map((p) => p.medianM2);
+  const tMin = Math.min(...t);
+  const tMax = Math.max(...t);
+  const vMin = Math.min(...v) * 0.97;
+  const vMax = Math.max(...v) * 1.03;
+  const x = (i) => pad.l + ((t[i] - tMin) / (tMax - tMin || 1)) * (W - pad.l - pad.r);
+  const y = (val) => pad.t + ((vMax - val) / (vMax - vMin || 1)) * (H - pad.t - pad.b);
+  const line = points.map((p, i) => `${x(i).toFixed(1)},${y(p.medianM2).toFixed(1)}`).join(" ");
+  const last = points.length - 1;
+  const label = (i) =>
+    `<text x="${x(i)}" y="${y(points[i].medianM2) - 8}" font-size="11" font-weight="700" fill="#1e3a8a" text-anchor="${i === 0 ? "start" : "end"}">${nf(points[i].medianM2)} TL/m²</text><text x="${x(i)}" y="${H - 6}" font-size="10" fill="#6b7280" text-anchor="${i === 0 ? "start" : "end"}">${fmtDate(points[i].asOf)}</text>`;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" xmlns="http://www.w3.org/2000/svg"><polygon points="${x(0)},${H - pad.b} ${line} ${x(last)},${H - pad.b}" fill="#dbeafe"/><polyline points="${line}" fill="none" stroke="#1d4ed8" stroke-width="2.5"/>${points.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.medianM2)}" r="3" fill="#fff" stroke="#1d4ed8" stroke-width="2"/>`).join("")}${label(0)}${label(last)}</svg>`;
+}
+
 function groupTable(title, rows, overall, { showPrice = true } = {}) {
   if (!rows.length) return "";
   const body = rows
@@ -70,9 +91,10 @@ export function buildNeighborhoodReportHtml({
   const chart = kfeChart(marketIndex, o.city);
   const mv = a.moves;
   const pulse = [
-    a.days ? ["İlanların ortanca yayın süresi", `${nf(a.days.median)} gün`] : null,
-    a.days ? ["90 günü geçen ilan", `${a.days.over90} / ${a.days.total}`] : null,
-    a.days ? ["Son 30 günde yayına giren", `${a.days.last30} ilan`] : null,
+    // Takip yoksa Sahibinden tarihi yenilenmeyle değiştiği için yayın süresi
+    // raporda hiç yazılmaz - müşteri "evler 8 günde satılıyor" diye okuyordu.
+    a.days?.tracked ? ["İlanların ortanca yayın süresi", `en az ${nf(a.days.median)} gün`] : null,
+    a.days?.over90 != null ? ["90 günü geçen ilan", `${a.days.over90} / ${a.days.total}`] : null,
     mv ? ["Son güncellemede yeni ilan", `${mv.newCount}`] : null,
     mv
       ? [
@@ -94,7 +116,20 @@ export function buildNeighborhoodReportHtml({
     : [];
   const metrics = (rows) =>
     `<div class="metrics">${rows.map(([k, v]) => `<div class="metric"><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join("")}</div>`;
-  const page3 = pulse.length || rentRows.length || chart || a.closed.count >= 3;
+  const tr = a.trend;
+  const hist = tr && tr.points.length >= 2 ? trendSvg(tr.points) : "";
+  const histChanges = hist
+    ? [
+        tr.total?.pct != null
+          ? [`${fmtDate(tr.total.from)} tarihinden bu yana`, signed(tr.total.pct)]
+          : null,
+        tr.m3?.pct != null ? ["Son 3 ay", signed(tr.m3.pct)] : null,
+        tr.m6?.pct != null ? ["Son 6 ay", signed(tr.m6.pct)] : null,
+        tr.m12?.pct != null ? ["Son 12 ay", signed(tr.m12.pct)] : null,
+        ...tr.rooms.map((r) => [`${r.label} m² fiyatı`, signed(r.pct)]),
+      ].filter(Boolean)
+    : [];
+  const page3 = pulse.length || rentRows.length || chart || hist || a.closed.count >= 3;
   const totalPages = page3 ? 3 : 2;
   const footer = (n) =>
     `<div class="foot"><span>${contact}${office ? ` · ${esc(office)}` : ""}</span><span>Sayfa ${n}/${totalPages}</span></div>`;
@@ -158,12 +193,13 @@ ${a.histogram.length ? `<div class="band">m² fiyatlarının dağılımı</div>$
 ${groupTable("Oda sayısına göre", a.byRooms, a.medianUnit)}
 ${groupTable("Bina yaşına göre", a.byAge, a.medianUnit, { showPrice: false })}
 ${groupTable("Daire büyüklüğüne göre", a.byArea, a.medianUnit, { showPrice: false })}
-<p class="note">Soluk satırlar 3 ilandan azdır, ortancası tek tük ilana dayanır. "Mahalleye göre" sütunu grubun m² fiyatının mahalle ortancasından farkıdır.</p>
+<p class="note">Soluk satırlar 3 ilandan azdır, ortancası tek tük ilana dayanır. "Mahalleye göre" sütunu grubun m² fiyatının mahalle ortancasından farkıdır.${a.byAge.some((g) => g.mixAdjusted) ? " Bina yaşı tablosu oda tipine göre düzeltilmiştir: küçük dairelerin m² fiyatı yüksek olduğundan, 1+1 ağırlıklı bir yaş grubu aksi halde olduğundan pahalı görünürdü." : ""}</p>
 ${footer(2)}
 </section>
 ${
   page3
     ? `<section class="page">
+${hist ? `<div class="band">Mahallenin fiyat geçmişi</div>${hist}${histChanges.length ? metrics(histChanges) : ""}<p class="note">Her nokta bir güncellemedeki ortanca ilan m² fiyatıdır (${tr.points.length} güncelleme). Mahalle ortancası ilanların oda dağılımı değişince de kayabilir; oda tipine göre değişim daha sağlamdır.</p>` : ""}
 ${pulse.length ? `<div class="band">Piyasa nabzı</div>${metrics(pulse)}${a.direction ? `<p class="note">Piyasa yönü son iki ilan güncellemesinin karşılaştırmasından çıkarılır: ${esc(a.direction.why)}.</p>` : ""}` : ""}
 ${rentRows.length ? `<div class="band">Kira ve getiri</div>${metrics(rentRows)}<p class="note">Getiri, ortanca kiranın tahmini satış m² fiyatına oranıdır; aidat, vergi ve boş kalma süresi düşülmemiştir.</p>` : ""}
 ${

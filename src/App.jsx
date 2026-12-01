@@ -35,6 +35,7 @@ import Tasks from "./Tasks";
 import { Portfolio } from "./Portfolio";
 import { MarketAnalysisTab } from "./AutoValuation";
 import { NeighborhoodAnalysisTab } from "./NeighborhoodAnalysis";
+import { appendHistory } from "./neighborhoodStats";
 import { OfficeTab } from "./Office";
 import { ProspectsTab, mergeProspects } from "./Prospects";
 import { istanbulToday, staleRegionAlerts } from "./priceEstimate";
@@ -558,6 +559,7 @@ function rowToRegionPrice(r) {
     listings: r.listings || [],
     searchUrl: r.search_url || "",
     marketMoves: r.market_moves || null,
+    history: r.history || [],
     userId: r.user_id,
   };
 }
@@ -2806,6 +2808,7 @@ export default function App() {
       listings: r.listings || [],
       search_url: r.searchUrl || null,
       ...(r.marketMoves !== undefined ? { market_moves: r.marketMoves } : {}),
+      history: appendHistory(regionPrices.find((x) => x.id === r.id)?.history || r.history, r),
       updated_at: new Date().toISOString(),
     };
     // Benzersizlik ifade-indeksinde (lower(...)) olduğu için upsert onConflict
