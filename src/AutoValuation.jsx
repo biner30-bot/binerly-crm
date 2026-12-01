@@ -842,7 +842,7 @@ function SubjectForm({ s, setS, regionPrices = [], missing = new Set(), hideLoca
   );
 }
 
-function RegionPaste({
+export function RegionPaste({
   regionPrices,
   subject,
   aliasTo,

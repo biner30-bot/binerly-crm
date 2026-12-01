@@ -1,0 +1,185 @@
+// Mahalle piyasa raporu - Piyasa Değer Raporu ile aynı yöntem: yazdırma
+// penceresinde A4 sayfalar, kullanıcı "PDF olarak kaydet" der. Mal sahibi
+// adayına verilir: karşı ofis adı, ilan numarası, tek tek gerçek satış fiyatı
+// gibi başkasına ait bilgi yazılmaz (gerçek satışlar sadece 3+ işlemin ortancası).
+import { formatTL } from "./shared";
+import { kfeChart } from "./ValuationReport";
+import { officeNameWithoutAgent } from "./realEstate";
+
+const esc = (s) =>
+  String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+const nf = (n) => new Intl.NumberFormat("tr-TR").format(Math.round(n));
+const unit = (n) => `${nf(n)} TL/m²`;
+const fmtDate = (d) =>
+  d ? new Date(`${String(d).slice(0, 10)}T00:00:00`).toLocaleDateString("tr-TR") : "";
+const dec = (n, d = 1) => String(Math.round(n * 10 ** d) / 10 ** d).replace(".", ",");
+
+function histogramSvg(h, medianUnit) {
+  if (!h.length) return "";
+  const W = 640;
+  const H = 150;
+  const pad = { l: 8, r: 8, t: 14, b: 26 };
+  const max = Math.max(...h.map((b) => b.count));
+  const bw = (W - pad.l - pad.r) / h.length;
+  const bars = h
+    .map((b, i) => {
+      const bh = ((H - pad.t - pad.b) * b.count) / max;
+      const x = pad.l + i * bw;
+      const y = H - pad.b - bh;
+      const isMed = medianUnit >= b.from && medianUnit <= b.to;
+      return `<rect x="${(x + 3).toFixed(1)}" y="${y.toFixed(1)}" width="${(bw - 6).toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="${isMed ? "#1d4ed8" : "#bfdbfe"}"/>${b.count ? `<text x="${(x + bw / 2).toFixed(1)}" y="${(y - 3).toFixed(1)}" font-size="10" text-anchor="middle" fill="#374151">${b.count}</text>` : ""}${i % 2 === 0 ? `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 8}" font-size="9.5" text-anchor="middle" fill="#6b7280">${nf(b.from / 1000)}-${nf(b.to / 1000)} bin</text>` : ""}`;
+    })
+    .join("");
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" xmlns="http://www.w3.org/2000/svg">${bars}</svg>`;
+}
+
+function groupTable(title, rows, overall, { showPrice = true } = {}) {
+  if (!rows.length) return "";
+  const body = rows
+    .map((g) => {
+      const diff = overall ? (g.unit / overall - 1) * 100 : null;
+      return `<tr${g.thin ? ' class="thin"' : ""}><td>${esc(g.label)}</td><td class="num">${g.count}</td><td class="num">${unit(g.unit)}</td>${showPrice ? `<td class="num">${esc(formatTL(Math.round(g.price / 10000) * 10000))}</td><td class="num">${nf(g.m2)} m²</td>` : ""}<td class="num ${diff > 0 ? "up" : "down"}">${diff == null ? "" : `${diff > 0 ? "+" : ""}${dec(diff, 0)}%`}</td></tr>`;
+    })
+    .join("");
+  return `<div class="band">${esc(title)}</div><table class="list"><thead><tr><th></th><th class="num">İlan</th><th class="num">Ortanca m² fiyatı</th>${showPrice ? '<th class="num">Ortanca ilan fiyatı</th><th class="num">Ortanca alan</th>' : ""}<th class="num">Mahalleye göre</th></tr></thead><tbody>${body}</tbody></table>`;
+}
+
+export function buildNeighborhoodReportHtml({
+  a,
+  companySettings,
+  agent,
+  marketIndex,
+  disclaimer,
+}) {
+  const o = a.option;
+  const place = [o.neighborhood, o.district, o.city].filter(Boolean).join(", ");
+  const office = officeNameWithoutAgent(companySettings?.companyName, agent?.name);
+  const agentPhone = agent?.phone || companySettings?.phone || "";
+  const agentEmail = agent?.email || companySettings?.email || "";
+  const contact = [agent?.name, agentPhone, agentEmail].filter(Boolean).map(esc).join(" · ");
+  const licenseNo = companySettings?.realEstateSettings?.licenseNo || "";
+  const today = new Date().toLocaleDateString("tr-TR");
+  const agentCard =
+    agent?.name || office
+      ? `<div class="agent">${agent?.photoUrl ? `<img src="${esc(agent.photoUrl)}" alt=""/>` : ""}<div><div class="an">${esc(agent?.name || office)}</div>${agent?.title ? `<div class="at">${esc(agent.title)}</div>` : ""}${agent?.name && office ? `<div class="at">${esc(office)}</div>` : ""}<div class="ac">${[agentPhone, agentEmail].filter(Boolean).map(esc).join(" · ")}</div>${licenseNo ? `<div class="at">Yetki belgesi no: ${esc(licenseNo)}</div>` : ""}</div></div>`
+      : "";
+  const chart = kfeChart(marketIndex, o.city);
+  const mv = a.moves;
+  const pulse = [
+    a.days ? ["İlanların ortanca yayın süresi", `${nf(a.days.median)} gün`] : null,
+    a.days ? ["90 günü geçen ilan", `${a.days.over90} / ${a.days.total}`] : null,
+    a.days ? ["Son 30 günde yayına giren", `${a.days.last30} ilan`] : null,
+    mv ? ["Son güncellemede yeni ilan", `${mv.newCount}`] : null,
+    mv
+      ? [
+          "Fiyat düşüren ilan",
+          mv.dropCount ? `${mv.dropCount} (ort. %${dec(mv.dropAvgPct)})` : "yok",
+        ]
+      : null,
+    mv?.removedCount != null ? ["Yayından kalkan ilan", `${mv.removedCount}`] : null,
+    a.direction ? ["Piyasa yönü", a.direction.label] : null,
+  ].filter(Boolean);
+  const rentRows = a.rent
+    ? [
+        ["Ortanca kira", `${nf(a.rent.unit)} TL/m² (aylık)`],
+        ["Tipik aylık kira", formatTL(Math.round(a.rent.monthly / 500) * 500)],
+        a.rent.yieldPct ? ["Brüt kira getirisi", `yıllık %${dec(a.rent.yieldPct)}`] : null,
+        a.rent.paybackYears ? ["Kira ile geri dönüş", `${dec(a.rent.paybackYears)} yıl`] : null,
+        ["Kiralık ilan", `${a.rent.count} ilan · ${fmtDate(a.rent.asOf)}`],
+      ].filter(Boolean)
+    : [];
+  const metrics = (rows) =>
+    `<div class="metrics">${rows.map(([k, v]) => `<div class="metric"><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join("")}</div>`;
+  const page3 = pulse.length || rentRows.length || chart || a.closed.count >= 3;
+  const totalPages = page3 ? 3 : 2;
+  const footer = (n) =>
+    `<div class="foot"><span>${contact}${office ? ` · ${esc(office)}` : ""}</span><span>Sayfa ${n}/${totalPages}</span></div>`;
+
+  return `<!doctype html><html lang="tr"><head><meta charset="utf-8"/>
+<title>Mahalle Piyasa Raporu - ${esc(place)}</title>
+<style>
+@page{size:A4;margin:0}
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#111827;font-size:11.5px;line-height:1.45;background:#e5e7eb}
+.page{width:210mm;min-height:297mm;padding:16mm 15mm 22mm;margin:0 auto 8mm;background:#fff;position:relative;page-break-after:always}
+.page:last-child{page-break-after:auto}
+@media print{body{background:#fff}.page{margin:0;box-shadow:none}}
+.band{background:#1e3a8a;color:#fff;padding:5px 10px;border-radius:4px;font-size:12.5px;font-weight:700;margin:14px 0 8px}
+h1{font-size:30px;line-height:1.15;margin:0 0 6px;color:#1e3a8a}
+.sub{font-size:14px;color:#374151}
+.hero{margin:12mm 0 8mm;padding:8mm;border-radius:10px;background:linear-gradient(135deg,#1e3a8a,#2563eb);color:#fff}
+.hero .l{font-size:12px;opacity:.85}.hero .v{font-size:34px;font-weight:800;margin:2px 0}.hero .s{font-size:12px;opacity:.9}
+.cards{display:flex;gap:8px}
+.card{flex:1;border:1px solid #d1d5db;border-radius:8px;padding:10px;text-align:center}
+.card .l{font-size:11px;color:#4b5563}.card .v{font-size:17px;font-weight:700;margin:4px 0}.card .s{font-size:10px;color:#6b7280}
+.agent{display:flex;gap:4mm;align-items:center;border:1px solid #e5e7eb;border-radius:3mm;padding:3mm 4mm;margin:6mm 0 3mm}
+.agent img{width:18mm;height:18mm;border-radius:50%;object-fit:cover;flex-shrink:0}
+.agent .an{font-weight:700;font-size:12pt}.agent .at{font-size:9pt;color:#6b7280}.agent .ac{font-size:10pt;margin-top:1mm}
+.logo{position:absolute;top:16mm;right:15mm;max-height:16mm;max-width:50mm}
+table{width:100%;border-collapse:collapse}
+.list th{background:#f3f4f6;text-align:left;padding:4px 6px;font-size:10.5px}
+.list td{padding:4px 6px;border-bottom:1px solid #f3f4f6;font-size:10.5px}
+.list tr.thin td{color:#9ca3af}
+.num{text-align:right;white-space:nowrap}.up{color:#15803d}.down{color:#b91c1c}
+.metrics{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.metric{border:1px solid #e5e7eb;border-radius:6px;padding:6px 8px;display:flex;justify-content:space-between;gap:6px}
+.metric span:first-child{color:#4b5563}.metric span:last-child{font-weight:700;text-align:right}
+.note{font-size:10px;color:#6b7280;margin-top:4px}
+.disc{margin-top:10px;padding:8px;border:1px solid #fecaca;background:#fef2f2;font-size:10px;border-radius:6px}
+.foot{position:absolute;left:15mm;right:15mm;bottom:9mm;display:flex;justify-content:space-between;font-size:10px;color:#6b7280;border-top:1px solid #e5e7eb;padding-top:5px}
+</style></head><body>
+
+<section class="page">
+${companySettings?.logoUrl ? `<img class="logo" src="${esc(companySettings.logoUrl)}" alt=""/>` : ""}
+<h1>Mahalle Piyasa Raporu</h1>
+<div class="sub">${esc(place)} · Satılık ${esc(o.propertyType || "Konut")}</div>
+<div class="hero">
+<div class="l">Ortanca ilan m² fiyatı (brüt)</div>
+<div class="v">${a.medianUnit ? unit(a.medianUnit) : "-"}</div>
+<div class="s">${a.count ? `${a.count} güncel ilandan` : "danışman girişi"} · ${esc(fmtDate(a.asOf))} verisi${a.todayUnit ? ` · TCMB endeksiyle bugün ${unit(a.todayUnit)}` : ""}</div>
+</div>
+<div class="cards">
+${a.saleUnit ? `<div class="card"><div class="l">Tahmini satış m² fiyatı</div><div class="v">${unit(a.saleUnit)}</div><div class="s">ilan fiyatından %${dec(a.discount.percent)} pazarlık payı düşülerek</div></div>` : ""}
+${a.q1 && a.q3 ? `<div class="card"><div class="l">İlanların orta yarısı</div><div class="v">${nf(a.q1)} - ${nf(a.q3)}</div><div class="s">TL/m²</div></div>` : ""}
+${a.medianM2 ? `<div class="card"><div class="l">Tipik ilan</div><div class="v">${nf(a.medianM2)} m²</div><div class="s">${a.medianPrice ? `ortanca ${esc(formatTL(Math.round(a.medianPrice / 10000) * 10000))}` : ""}</div></div>` : ""}
+</div>
+${agentCard}
+<div class="note">Rapor tarihi ${esc(today)}. İlan fiyatları istenen fiyattır, gerçekleşen satış fiyatı değildir; tahmini satış fiyatı ilan fiyatından pazarlık payı düşülerek bulunur.</div>
+<div class="disc">${esc(disclaimer)}</div>
+${footer(1)}
+</section>
+
+<section class="page">
+${a.histogram.length ? `<div class="band">m² fiyatlarının dağılımı</div>${histogramSvg(a.histogram, a.medianUnit)}<p class="note">Koyu sütun mahallenin ortanca m² fiyatının bulunduğu aralık. Uç değerdeki ${a.outliers ? `${a.outliers} ilan` : "ilanlar"} hesaba katılmadı.</p>` : ""}
+${groupTable("Oda sayısına göre", a.byRooms, a.medianUnit)}
+${groupTable("Bina yaşına göre", a.byAge, a.medianUnit, { showPrice: false })}
+${groupTable("Daire büyüklüğüne göre", a.byArea, a.medianUnit, { showPrice: false })}
+<p class="note">Soluk satırlar 3 ilandan azdır, ortancası tek tük ilana dayanır. "Mahalleye göre" sütunu grubun m² fiyatının mahalle ortancasından farkıdır.</p>
+${footer(2)}
+</section>
+${
+  page3
+    ? `<section class="page">
+${pulse.length ? `<div class="band">Piyasa nabzı</div>${metrics(pulse)}${a.direction ? `<p class="note">Piyasa yönü son iki ilan güncellemesinin karşılaştırmasından çıkarılır: ${esc(a.direction.why)}.</p>` : ""}` : ""}
+${rentRows.length ? `<div class="band">Kira ve getiri</div>${metrics(rentRows)}<p class="note">Getiri, ortanca kiranın tahmini satış m² fiyatına oranıdır; aidat, vergi ve boş kalma süresi düşülmemiştir.</p>` : ""}
+${
+  a.closed.count >= 3
+    ? `<div class="band">Gerçekleşen satışlar</div>${metrics([
+        ["Ofisin bölgedeki satışları (son 2 yıl)", `${a.closed.count} işlem`],
+        ["Ortanca gerçekleşen m² fiyatı (bugüne taşınmış)", unit(a.closed.medianUnitToday)],
+      ])}`
+    : ""
+}
+${chart ? `<div class="band">${esc(o.city || "Türkiye")} konut fiyat endeksi (TCMB)</div>${chart.svg}<p class="note">Son 6 ay: %${esc(String(chart.m6).replace(".", ","))}${chart.y1 ? ` · son 12 ay: %${esc(String(chart.y1).replace(".", ","))}` : ""}. Endeks il/bölge geneli içindir; mahalle fiyatı farklı hızda değişebilir.</p>` : ""}
+<div class="disc">${esc(disclaimer)}</div>
+${footer(3)}
+</section>`
+    : ""
+}
+<script>window.onload=function(){setTimeout(function(){window.print()},300)}</script>
+</body></html>`;
+}

@@ -1,0 +1,359 @@
+// Mahalle piyasa analizi: tek bir daire değil, mahallenin kendisi. Veri,
+// danışmanın (ve ofisteki diğer danışmanların) yapıştırdığı Sahibinden arama
+// sonuçlarıdır; uydurulmuş ya da dışarıdan tahmin edilmiş veri kullanılmaz.
+import {
+  closedTransactions,
+  indexFactor,
+  mergeListings,
+  normalizePlace,
+  officeAskingDiscount,
+  REGION_STALE_DAYS,
+  regionAgeDays,
+} from "./priceEstimate";
+
+// Aynı mahallenin ayrı kayıtları (farklı danışman ya da eski güncelleme)
+// birleştirilirken en yeni kayıttan bu kadar gün eski olanlar alınmaz - o
+// ilanların çoğu çoktan satılmış ya da fiyat değiştirmiş olabilir.
+const MERGE_WINDOW_DAYS = REGION_STALE_DAYS;
+// Alt grupta (oda tipi, yaş, alan) bundan az ilan varsa ortanca tek tük ilanla
+// kayar - gösterilir ama "az veri" diye işaretlenir.
+export const MIN_GROUP = 3;
+
+function pct(sorted, p) {
+  if (!sorted.length) return null;
+  const idx = (sorted.length - 1) * p;
+  const lo = Math.floor(idx);
+  const hi = Math.ceil(idx);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
+}
+const median = (arr) =>
+  pct(
+    [...arr].sort((a, b) => a - b),
+    0.5,
+  );
+
+const dayDiff = (from, to) =>
+  Math.max(
+    0,
+    Math.floor(
+      (new Date(`${String(to).slice(0, 10)}T00:00:00`) -
+        new Date(`${String(from).slice(0, 10)}T00:00:00`)) /
+        86400000,
+    ),
+  );
+
+// Seçim listesi: kayıtlı bölgelerden mahalle + emlak tipi çiftleri.
+export function neighborhoodOptions(regions) {
+  const map = new Map();
+  for (const r of regions || []) {
+    if (!r.neighborhood) continue;
+    const key = [
+      normalizePlace(r.city),
+      normalizePlace(r.district),
+      normalizePlace(r.neighborhood),
+      String(r.propertyType || "Daire").toLocaleLowerCase("tr"),
+    ].join("|");
+    const o = map.get(key) || {
+      key,
+      city: r.city,
+      district: r.district,
+      neighborhood: r.neighborhood,
+      propertyType: r.propertyType || "Daire",
+      sale: [],
+      rent: [],
+      latest: null,
+    };
+    (r.transactionType === "kiralik" ? o.rent : o.sale).push(r);
+    if (!o.latest || String(r.asOf || "") > String(o.latest)) o.latest = r.asOf;
+    map.set(key, o);
+  }
+  return [...map.values()].sort((a, b) =>
+    String(a.neighborhood).localeCompare(String(b.neighborhood), "tr"),
+  );
+}
+
+// Aynı mahallenin kayıtlarını ilan numarasıyla birleştirir; yeni kayıttaki
+// fiyat eskisini ezer (sıra eskiden yeniye).
+function combine(records) {
+  if (!records.length) return { listings: [], latest: null, used: [] };
+  const sorted = [...records].sort((a, b) =>
+    String(a.asOf || "").localeCompare(String(b.asOf || "")),
+  );
+  const latest = sorted[sorted.length - 1];
+  const used = sorted.filter(
+    (r) => r.source !== "elle" && dayDiff(r.asOf || latest.asOf, latest.asOf) <= MERGE_WINDOW_DAYS,
+  );
+  let listings = [];
+  for (const r of used) listings = mergeListings(listings, r.listings || []);
+  return { listings, latest, used };
+}
+
+// Tukey 1.5×IQR ile uç m² fiyatları atılır (yanlış girilmiş m², lüks tek ilan).
+function clean(listings) {
+  const valid = listings
+    .filter((l) => l.m2 >= 20 && l.price > 0)
+    .map((l) => ({ ...l, unit: l.price / l.m2 }));
+  const units = valid.map((l) => l.unit).sort((a, b) => a - b);
+  if (units.length < 5) return { kept: valid, outliers: 0 };
+  const q1 = pct(units, 0.25);
+  const q3 = pct(units, 0.75);
+  const iqr = q3 - q1;
+  const kept = valid.filter((l) => l.unit >= q1 - 1.5 * iqr && l.unit <= q3 + 1.5 * iqr);
+  return { kept, outliers: valid.length - kept.length };
+}
+
+function groupStats(rows) {
+  const units = rows.map((l) => l.unit).sort((a, b) => a - b);
+  return {
+    count: rows.length,
+    unit: pct(units, 0.5),
+    price: median(rows.map((l) => l.price)),
+    m2: median(rows.map((l) => l.m2)),
+    thin: rows.length < MIN_GROUP,
+  };
+}
+
+function roomsKey(r) {
+  const s = String(r || "").trim();
+  if (!s) return null;
+  if (/stüdyo|1\+0/i.test(s)) return "1+0";
+  const m = s.match(/(\d+)\s*\+\s*(\d+)/);
+  if (!m) return s;
+  // 5+1 ve üstü tek grup: o daireler azdır, ayrı ayrı ortanca anlamsız kalır.
+  return Number(m[1]) >= 5 ? "5+ oda" : `${m[1]}+${m[2]}`;
+}
+const roomsOrder = (k) => {
+  const m = String(k).match(/^(\d+)/);
+  return m ? Number(m[1]) * 10 + (Number(String(k).split("+")[1]) || 0) : 999;
+};
+
+const AGE_GROUPS = [
+  { label: "0-5", test: (a) => a <= 5 },
+  { label: "6-10", test: (a) => a >= 6 && a <= 10 },
+  { label: "11-15", test: (a) => a >= 11 && a <= 15 },
+  { label: "16-20", test: (a) => a >= 16 && a <= 20 },
+  { label: "21-30", test: (a) => a >= 21 && a <= 30 },
+  { label: "31+", test: (a) => a >= 31 },
+];
+const AREA_GROUPS = [
+  { label: "90 m² altı", test: (m) => m < 90 },
+  { label: "90-119 m²", test: (m) => m >= 90 && m < 120 },
+  { label: "120-159 m²", test: (m) => m >= 120 && m < 160 },
+  { label: "160 m² ve üzeri", test: (m) => m >= 160 },
+];
+
+function histogram(units, bins = 8) {
+  if (units.length < 4) return [];
+  const lo = units[0];
+  const hi = units[units.length - 1];
+  if (hi <= lo) return [];
+  const w = (hi - lo) / bins;
+  const out = Array.from({ length: bins }, (_, i) => ({
+    from: lo + i * w,
+    to: lo + (i + 1) * w,
+    count: 0,
+  }));
+  for (const u of units) out[Math.min(bins - 1, Math.floor((u - lo) / w))].count += 1;
+  return out;
+}
+
+// İki ilan güncellemesinin karşılaştırmasından piyasa yönü (rapordaki kuralın aynısı).
+export function marketDirection(mv) {
+  if (!mv || !(mv.comparedWith > 0)) return null;
+  const dropShare = (mv.dropCount || 0) / mv.comparedWith;
+  const removed = mv.removedCount;
+  if (dropShare >= 0.15 || (removed != null && mv.newCount >= 3 && mv.newCount > removed * 1.5))
+    return {
+      label: "Alıcı lehine",
+      tone: "warning",
+      why: "stok artıyor veya fiyat düşüren ilan çok - alıcının pazarlık gücü yüksek",
+    };
+  if (removed != null && removed > mv.newCount && dropShare < 0.05)
+    return {
+      label: "Satıcı lehine",
+      tone: "success",
+      why: "yayından kalkan ilan yeni gelenden fazla, fiyat düşüren az",
+    };
+  return {
+    label: "Dengeli",
+    tone: "info",
+    why: "yeni gelen ve yayından kalkan ilanlar birbirine yakın",
+  };
+}
+
+export function analyzeNeighborhood({ option, properties = [], marketIndex = [], factors = {} }) {
+  const sale = combine(option.sale);
+  const rent = combine(option.rent);
+  const { kept, outliers } = clean(sale.listings);
+  const units = kept.map((l) => l.unit).sort((a, b) => a - b);
+  const asOf = sale.latest?.asOf || rent.latest?.asOf || null;
+  const manual = !kept.length && sale.latest?.source === "elle" ? sale.latest : null;
+
+  const idx = indexFactor(marketIndex || [], option.city, asOf);
+  const medianUnit = units.length ? pct(units, 0.5) : manual ? manual.medianM2 : null;
+
+  // Pazarlık payı: ofisin en az 3 gerçek satışı varsa onunki, yoksa ayardaki.
+  const office = officeAskingDiscount(properties, "satilik");
+  const discount =
+    office.percent != null
+      ? { percent: office.percent, source: "office", count: office.count }
+      : { percent: Number(factors.askingDiscountPercent ?? 8), source: "setting" };
+  const saleUnit = medianUnit ? medianUnit * (1 - discount.percent / 100) : null;
+
+  const ref = asOf || new Date().toISOString().slice(0, 10);
+  const days = kept.filter((l) => l.date).map((l) => dayDiff(l.date, ref));
+
+  const byRooms = [...new Set(kept.map((l) => roomsKey(l.rooms)).filter(Boolean))]
+    .sort((a, b) => roomsOrder(a) - roomsOrder(b))
+    .map((k) => ({ label: k, ...groupStats(kept.filter((l) => roomsKey(l.rooms) === k)) }));
+
+  const aged = kept.filter((l) => l.age != null);
+  const byAge = AGE_GROUPS.map((g) => {
+    const rows = aged.filter((l) => g.test(l.age));
+    return rows.length ? { label: g.label, ...groupStats(rows) } : null;
+  }).filter(Boolean);
+
+  const byArea = AREA_GROUPS.map((g) => {
+    const rows = kept.filter((l) => g.test(l.m2));
+    return rows.length ? { label: g.label, ...groupStats(rows) } : null;
+  }).filter(Boolean);
+
+  // Kira: aylık kira / brüt m². Getiri, aynı mahallenin satış (pazarlık sonrası) m² fiyatıyla.
+  const rentClean = clean(rent.listings).kept;
+  const rentUnits = rentClean.map((l) => l.unit).sort((a, b) => a - b);
+  const rentUnit = rentUnits.length >= MIN_GROUP ? pct(rentUnits, 0.5) : null;
+  const rentInfo = rentUnit
+    ? {
+        count: rentClean.length,
+        unit: rentUnit,
+        monthly: median(rentClean.map((l) => l.price)),
+        asOf: rent.latest?.asOf,
+        yieldPct: saleUnit ? ((rentUnit * 12) / saleUnit) * 100 : null,
+        paybackYears: saleUnit ? saleUnit / (rentUnit * 12) : null,
+        byRooms: [...new Set(rentClean.map((l) => roomsKey(l.rooms)).filter(Boolean))]
+          .sort((a, b) => roomsOrder(a) - roomsOrder(b))
+          .map((k) => ({
+            label: k,
+            ...groupStats(rentClean.filter((l) => roomsKey(l.rooms) === k)),
+          })),
+      }
+    : null;
+
+  const closed = closedTransactions(
+    properties,
+    { neighborhood: option.neighborhood, propertyType: option.propertyType },
+    "satilik",
+    marketIndex,
+  );
+
+  // Portföydeki aktif satılıklar mahalle ortancasına göre nerede.
+  const n = normalizePlace(option.neighborhood);
+  const type = String(option.propertyType || "Daire").toLocaleLowerCase("tr");
+  const portfolio = medianUnit
+    ? properties
+        .filter(
+          (p) =>
+            p.transactionType === "satilik" &&
+            ["aktif", "opsiyonlu"].includes(p.status) &&
+            normalizePlace(p.neighborhood) === n &&
+            String(p.propertyType || "Daire").toLocaleLowerCase("tr") === type &&
+            Number(p.price) > 0 &&
+            Number(p.grossM2) > 0,
+        )
+        .map((p) => {
+          const unit = Number(p.price) / Number(p.grossM2);
+          return { property: p, unit, diffPct: (unit / medianUnit - 1) * 100 };
+        })
+    : [];
+
+  const mv = sale.latest?.marketMoves || null;
+  const age = sale.latest ? regionAgeDays(sale.latest) : null;
+
+  // Güven: ilan sayısı, verinin tazeliği, yaşı bilinen ilan oranı, gerçek satış.
+  const reasons = [];
+  const tips = [];
+  let score = 0;
+  if (kept.length >= 30) {
+    score += 2;
+    reasons.push(`${kept.length} ilan`);
+  } else if (kept.length >= 15) {
+    score += 1;
+    reasons.push(`${kept.length} ilan (30 ve üzeri daha doğru)`);
+    tips.push("Arama sonucunun diğer sayfalarını da yapıştırın - 30 ve üzeri ilan hedefleyin.");
+  } else {
+    reasons.push(`sadece ${kept.length} ilan`);
+    tips.push(
+      "İlan az: aramanın tüm sayfalarını yapıştırın; mahalle küçükse komşu mahalleyle karşılaştırarak yorumlayın.",
+    );
+  }
+  if (age != null && age <= REGION_STALE_DAYS) {
+    score += 1;
+    reasons.push(`${age} günlük veri`);
+  } else if (age != null) {
+    reasons.push(`${age} gün önceki veri`);
+    tips.push("Veri 30 günden eski - Sahibinden'deki aynı aramayı yeniden yapıştırın.");
+  }
+  if (kept.length && aged.length / kept.length >= 0.5) {
+    score += 1;
+    reasons.push("bina yaşı bilinen ilan çoğunlukta");
+  } else if (kept.length) {
+    tips.push(
+      "Bina yaşına göre fiyat için aramayı Bina Yaşı filtresiyle (aralık aralık) yapıştırın.",
+    );
+  }
+  if (closed.count >= 3) {
+    score += 1;
+    reasons.push(`ofisin ${closed.count} gerçek satışı`);
+  } else {
+    tips.push(
+      'Portföy "Satıldı" olunca gerçekleşen fiyatı girin - ilan fiyatı ile gerçek satış arasındaki fark ölçülür.',
+    );
+  }
+  if (!rentInfo) tips.push("Kira getirisi için aynı mahallenin kiralık aramasını da yapıştırın.");
+  const confidence =
+    score >= 4
+      ? { level: "Yüksek", tone: "success" }
+      : score >= 2
+        ? { level: "Orta", tone: "warning" }
+        : { level: "Düşük", tone: "danger" };
+
+  return {
+    option,
+    asOf,
+    ageDays: age,
+    manual,
+    count: kept.length,
+    outliers,
+    sources: sale.used.length,
+    medianUnit,
+    q1: units.length ? pct(units, 0.25) : null,
+    q3: units.length ? pct(units, 0.75) : null,
+    p10: units.length >= 10 ? pct(units, 0.1) : null,
+    p90: units.length >= 10 ? pct(units, 0.9) : null,
+    medianM2: kept.length ? median(kept.map((l) => l.m2)) : null,
+    medianPrice: kept.length ? median(kept.map((l) => l.price)) : null,
+    index: idx,
+    todayUnit: medianUnit && idx.factor && idx.factor !== 1 ? medianUnit * idx.factor : null,
+    discount,
+    saleUnit,
+    histogram: histogram(units),
+    byRooms,
+    byAge,
+    agedCount: aged.length,
+    byArea,
+    days: days.length
+      ? {
+          median: median(days),
+          over90: days.filter((d) => d >= 90).length,
+          last30: days.filter((d) => d <= 30).length,
+          total: days.length,
+        }
+      : null,
+    moves: mv && mv.comparedWith > 0 ? mv : null,
+    direction: marketDirection(mv),
+    rent: rentInfo,
+    closed,
+    portfolio,
+    confidence: { ...confidence, reasons, tips },
+  };
+}

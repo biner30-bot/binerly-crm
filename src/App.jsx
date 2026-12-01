@@ -34,6 +34,7 @@ import { TrackingScripts } from "./analytics";
 import Tasks from "./Tasks";
 import { Portfolio } from "./Portfolio";
 import { MarketAnalysisTab } from "./AutoValuation";
+import { NeighborhoodAnalysisTab } from "./NeighborhoodAnalysis";
 import { OfficeTab } from "./Office";
 import { ProspectsTab, mergeProspects } from "./Prospects";
 import { istanbulToday, staleRegionAlerts } from "./priceEstimate";
@@ -6318,7 +6319,7 @@ export default function App() {
         {[
           { id: "pano", label: "Pano", icon: "ti-layout-dashboard" },
           { id: "musteri", label: "Müşteriler", icon: "ti-building" },
-          ...(isRealEstate ? [{ id: "portfoy", label: "Portföy", icon: "ti-building-estate" }, { id: "piyasa", label: "Piyasa Analizi", icon: "ti-chart-histogram" }, { id: "adaylar", label: "Portföy Adayları", icon: "ti-target-arrow" }, { id: "ofis", label: "Ofis", icon: "ti-building-community" }] : []),
+          ...(isRealEstate ? [{ id: "portfoy", label: "Portföy", icon: "ti-building-estate" }, { id: "piyasa", label: "Piyasa Analizi", icon: "ti-chart-histogram" }, { id: "mahalle", label: "Mahalle Analizi", icon: "ti-map-2" }, { id: "adaylar", label: "Portföy Adayları", icon: "ti-target-arrow" }, { id: "ofis", label: "Ofis", icon: "ti-building-community" }] : []),
           { id: "firsat", label: dealWords.navLabel, icon: "ti-target-arrow" },
           // Emlak tarama turu: fiyat listesi (süre/tazeleme/cihaz), stok-reçete ve
           // destek talebi/SLA başka sektörlerden kalma - emlakçıda gizli.
@@ -6835,6 +6836,18 @@ export default function App() {
             if (saved) notify("Daire bilgileri portföye kaydedildi.", "success");
             return !!saved;
           }}
+        />
+      )}
+
+      {tab === "mahalle" && isRealEstate && (
+        <NeighborhoodAnalysisTab
+          regionPrices={regionPrices}
+          properties={properties}
+          marketIndex={marketIndex}
+          companySettings={companySettings}
+          agent={selfAgent()}
+          onSaveRegion={saveRegionPrice}
+          notify={notify}
         />
       )}
 

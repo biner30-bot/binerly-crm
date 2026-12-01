@@ -25,7 +25,7 @@ const fmtDate = (d) =>
   d ? new Date(`${String(d).slice(0, 10)}T00:00:00`).toLocaleDateString("tr-TR") : "";
 const MONTHS = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
 
-function kfeChart(marketIndex, city) {
+export function kfeChart(marketIndex, city) {
   const series = kfeSeriesForCity(city);
   const pts = (marketIndex || [])
     .filter((p) => p.series === series)
