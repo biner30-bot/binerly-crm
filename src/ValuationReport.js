@@ -281,9 +281,11 @@ export function buildValuationReportHtml({
     result.ageBasis?.enough
       ? [
           "Baz alınan emsal",
-          result.ageBasis.sizeMatched
-            ? `yaşa ve büyüklüğe (${result.ageBasis.sizeRange[0]}-${result.ageBasis.sizeRange[1]} m²) yakın ${result.ageBasis.basisCount} ilan (${result.ageBasis.bands.join(", ")})`
-            : `yaşa yakın ${result.ageBasis.nearCount} ilan (${result.ageBasis.bands.join(", ")})`,
+          result.ageBasis.nearest
+            ? `büyüklük, yaş ve oda sayısına en benzer ${result.ageBasis.basisCount} ilan (benzerlikle ağırlıklı)`
+            : result.ageBasis.sizeMatched
+              ? `yaşa ve büyüklüğe (${result.ageBasis.sizeRange[0]}-${result.ageBasis.sizeRange[1]} m²) yakın ${result.ageBasis.basisCount} ilan (${result.ageBasis.bands.join(", ")})`
+              : `yaşa yakın ${result.ageBasis.nearCount} ilan (${result.ageBasis.bands.join(", ")})`,
         ]
       : ["Değerlendirilen ilan", r.source === "elle" ? "elle girildi" : `${r.listingCount} ilan`],
     result.ageBasis?.enough && result.fullRegion

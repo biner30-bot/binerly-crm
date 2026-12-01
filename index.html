@@ -445,6 +445,35 @@
         .nb-stats-3 { grid-template-columns: 1fr 1fr; }
         .nb-row { grid-template-columns: minmax(70px, 1fr) minmax(40px, 0.8fr) auto 44px; gap: 6px; }
       }
+      .val-comps { margin: 0 0 12px; }
+      .val-acc {
+        display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 10px;
+        font-size: 12.5px; line-height: 1.5; color: var(--text-primary); border-left: 3px solid;
+      }
+      .val-acc > i { font-size: 17px; margin-top: 1px; }
+      .val-acc.is-success { background: var(--bg-success); border-color: var(--text-success); }
+      .val-acc.is-success > i { color: var(--text-success); }
+      .val-acc.is-warning { background: var(--bg-warning); border-color: var(--text-warning); }
+      .val-acc.is-warning > i { color: var(--text-warning); }
+      .val-acc.is-danger { background: var(--bg-danger); border-color: var(--text-danger); }
+      .val-acc.is-danger > i { color: var(--text-danger); }
+      .val-comps-table { display: flex; flex-direction: column; margin-top: 4px; font-size: 12px; }
+      .val-comps-row {
+        display: grid; grid-template-columns: 44px 40px 52px minmax(90px, 1fr) minmax(90px, 1fr) 60px auto;
+        gap: 8px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--border);
+      }
+      .val-comps-row.is-head { font-size: 11px; font-weight: 700; color: var(--text-muted); }
+      .val-comps-sim { height: 6px; border-radius: 6px; background: var(--surface-1); overflow: hidden; }
+      .val-comps-sim > i { display: block; height: 100%; background: var(--fill-accent); opacity: 0.7; }
+      .val-comps-actions { display: flex; gap: 6px; align-items: center; justify-content: flex-end; }
+      .val-comps-actions a { font-size: 11.5px; color: var(--text-accent); }
+      .val-comps-actions button { font-size: 11px; padding: 2px 8px; }
+      @media (max-width: 600px) {
+        .val-comps-row { grid-template-columns: 36px 34px 40px 1fr 1fr; }
+        .val-comps-row > :nth-child(6) { display: none; }
+        .val-comps-row > :nth-child(7) { grid-column: 1 / -1; justify-content: flex-start; }
+        .val-comps-row.is-head > :nth-child(7) { display: none; }
+      }
       .val-adj { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
       .val-adj-row {
         display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(80px, 1fr) 56px;

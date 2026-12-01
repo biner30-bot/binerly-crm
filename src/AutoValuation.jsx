@@ -107,6 +107,105 @@ function ValueBand({ value, unit }) {
   );
 }
 
+const sahibindenSearchUrl = (no) =>
+  `https://www.sahibinden.com/arama?query_text=${encodeURIComponent(no)}`;
+const pct1 = (x) => String(Math.round(x * 1000) / 10).replace(".", ",");
+
+// Baz fiyatın dayandığı en benzer emsaller + yöntemin bu dairedeki ölçülmüş
+// isabeti. Liste verisinde kat/cephe/tadilat yok; danışman ilanı açıp
+// benzemeyeni çıkarınca hem değer hem isabet yeniden hesaplanır.
+function CompsPanel({ ageBasis, excludeIds, onToggle, onResetExcluded, fullListings }) {
+  const acc = ageBasis.accuracy;
+  const tone = !acc ? "info" : acc.p80 <= 0.07 ? "success" : acc.p80 <= 0.12 ? "warning" : "danger";
+  const maxW = Math.max(...ageBasis.comps.map((c) => c.weight));
+  const excludedRows = fullListings.filter((l) => excludeIds.includes(l.id));
+  return (
+    <div className="val-comps">
+      {acc && (
+        <div className={`val-acc is-${tone}`}>
+          <i
+            className={`ti ${tone === "success" ? "ti-target-arrow" : "ti-alert-triangle"}`}
+            aria-hidden="true"
+          />
+          <span>
+            <b>
+              Ölçülen isabet:{" "}
+              {tone === "success" ? "yüksek" : tone === "warning" ? "orta" : "düşük"}
+            </b>{" "}
+            - bu mahallede benzer {acc.tested} dairede tahminlerin %80&apos;i ±%{pct1(acc.p80)},
+            yarısı ±%{pct1(acc.p50)} içinde kaldı.
+            {tone !== "success" &&
+              " Aşağıdaki emsalleri ilanından kontrol edip benzemeyenleri (tadilatsız, bodrum, manzara farkı vb.) çıkarın - isabet yeniden ölçülür."}
+          </span>
+          <InfoTip text="Her benzer ilanın fiyatı, kendisi dışarıda bırakılıp aynı yöntemle tahmin edildi ve gerçek ilan fiyatıyla karşılaştırıldı. İlan fiyatlarına göre ölçülür; gerçek satış fiyatları ilanlardan daha az dağınık olduğu için gerçek isabet genelde bundan iyidir. ±%7 ve altı yüksek isabet sayılır." />
+        </div>
+      )}
+      <div className="val-subhead" style={{ marginTop: 10 }}>
+        Baz alınan {ageBasis.comps.length} emsal (büyüklük, yaş ve oda sayısına en benzer)
+      </div>
+      <div className="val-comps-table" role="table">
+        <div className="val-comps-row is-head" role="row">
+          <span>Oda</span>
+          <span>m²</span>
+          <span>Yaş</span>
+          <span>İlan fiyatı</span>
+          <span>m² fiyatı</span>
+          <span>Benzerlik</span>
+          <span />
+        </div>
+        {ageBasis.comps.map((c) => (
+          <div key={c.id} className="val-comps-row" role="row">
+            <span>{c.rooms || "-"}</span>
+            <span>{c.m2}</span>
+            <span>{c.ageBand ? c.ageBand.replace(" arası", "") : (c.age ?? "-")}</span>
+            <span>{formatTL(c.price)}</span>
+            <span>
+              <b>{fmtUnit(c.unit)}</b>
+            </span>
+            <span
+              className="val-comps-sim"
+              title="Ağırlık: daha benzer emsal hesaba daha çok katılır"
+            >
+              <i style={{ width: `${(c.weight / maxW) * 100}%` }} />
+            </span>
+            <span className="val-comps-actions">
+              <a href={sahibindenSearchUrl(c.id)} target="_blank" rel="noopener noreferrer">
+                İlan
+              </a>
+              <button type="button" onClick={() => onToggle(c.id)} title="Bu emsali hesaptan çıkar">
+                Çıkar
+              </button>
+            </span>
+          </div>
+        ))}
+      </div>
+      {excludeIds.length > 0 && (
+        <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 6 }}>
+          Çıkarılan {excludeIds.length} emsal:{" "}
+          {excludedRows.map((l, i) => (
+            <span key={l.id}>
+              {i > 0 && " · "}
+              {l.rooms} {l.m2} m² {formatTL(l.price)}{" "}
+              <button type="button" style={{ fontSize: 11 }} onClick={() => onToggle(l.id)}>
+                geri al
+              </button>
+            </span>
+          ))}{" "}
+          <button type="button" style={{ fontSize: 11 }} onClick={onResetExcluded}>
+            Tümünü geri al
+          </button>
+        </div>
+      )}
+      {ageBasis.nearCount < RECOMMENDED_NEAR_AGE_LISTINGS && (
+        <p style={{ fontSize: 12, color: "var(--text-warning)", margin: "6px 0 0" }}>
+          Dairenin yaşına yakın {ageBasis.nearCount} ilan var - {RECOMMENDED_NEAR_AGE_LISTINGS} ve
+          üzeri daha doğru sonuç verir.
+        </p>
+      )}
+    </div>
+  );
+}
+
 // Düzeltmeler ortadan iki yana çubuk: sağ artı, sol eksi; en büyük mutlak
 // değer tam genişlik.
 function AdjustmentBars({ adjustments, totalPercent }) {
@@ -1911,6 +2010,9 @@ export function AutoValuation({
   // varsa pazarlık payı ayardaki varsayım yerine ondan alınır. Kayıtlı (sabit)
   // analizde kaydedildiği günkü pay kalır.
   const [discountFromSetting, setDiscountFromSetting] = useState(false);
+  // Danışmanın "benzemiyor" diye çıkardığı emsal ilanlar (ilan no). Kayıtlı
+  // analizde onunla birlikte saklanır.
+  const [excludeIds, setExcludeIds] = useState(() => frozen?.excludeIds || []);
   const autoDiscount = !useSnapshot && officeDiscount.percent != null && !discountFromSetting;
   const calcFactors = useMemo(
     () => (autoDiscount ? { ...factors, askingDiscountPercent: officeDiscount.percent } : factors),
@@ -1943,8 +2045,9 @@ export function AutoValuation({
         factors: calcFactors,
         extraSpread,
         closedComps,
+        excludeIds,
       }),
-    [s, saleRegion, rentRegion, marketIndex, calcFactors, extraSpread, closedComps],
+    [s, saleRegion, rentRegion, marketIndex, calcFactors, extraSpread, closedComps, excludeIds],
   );
   // Sabit analizde güncel verilerin vereceği değer - sadece bilgi için gösterilir.
   const liveResult = useMemo(() => {
@@ -1967,6 +2070,7 @@ export function AutoValuation({
           Number(c.property.grossM2) ||
           (Number(c.property.netM2) ? Number(c.property.netM2) * 1.2 : null),
       })),
+      excludeIds,
     });
     return r.error ? null : r;
   }, [
@@ -1979,6 +2083,7 @@ export function AutoValuation({
     factors,
     officeDiscount.percent,
     closed,
+    excludeIds,
   ]);
   const shownMid = useSnapshot ? (result.error ? null : result.value.mid) : valuation?.result?.mid;
   const liveDiffers =
@@ -2058,6 +2163,7 @@ export function AutoValuation({
         rentRegion: rentRegion || null,
         factors: calcFactors,
         closedComps,
+        excludeIds,
         asOf: useSnapshot && frozen?.asOf ? frozen.asOf : istanbulToday(),
       },
     });
@@ -2800,7 +2906,20 @@ export function AutoValuation({
               )}
             </div>
           ) : (
-            ageBasis?.enough && (
+            ageBasis?.enough &&
+            (ageBasis.nearest ? (
+              <CompsPanel
+                ageBasis={ageBasis}
+                excludeIds={excludeIds}
+                onToggle={(id) =>
+                  setExcludeIds((prev) =>
+                    prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+                  )
+                }
+                onResetExcluded={() => setExcludeIds([])}
+                fullListings={saleRegion?.listings || []}
+              />
+            ) : (
               <p style={{ fontSize: 12, color: "var(--text-success)", margin: "0 0 8px" }}>
                 <i className="ti ti-circle-check" aria-hidden="true" /> Baz fiyat dairenin yaşına
                 {ageBasis.sizeMatched
@@ -2822,7 +2941,7 @@ export function AutoValuation({
                   </span>
                 )}
               </p>
-            )
+            ))
           )}
           <ValueBand value={result.value} unit={result.unit} />
           {result.rent && (

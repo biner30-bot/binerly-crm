@@ -248,6 +248,76 @@ export const RECOMMENDED_NEAR_AGE_LISTINGS = 15;
 export const SIZE_MATCH_MIN = 0.7;
 export const SIZE_MATCH_MAX = 1.4;
 export const CLOSED_BLEND_MAX = 0.6;
+export const NEAREST_K = 8;
+
+const roomsNumber = (r) => {
+  const m = String(r || "").match(/(\d+)\s*\+/);
+  if (m) return Number(m[1]);
+  return /stüdyo/i.test(String(r || "")) ? 1 : null;
+};
+
+// Konu daireye en benzer K ilan. Mesafe: büyüklük farkı (log oran / 0,25 -
+// %25 büyüklük farkı = 1 birim), yaş farkı / 8 yıl, oda farkı × 0,5. Yaşı ya
+// da odası bilinmeyen ilan sabit ceza alır. Ağırlık 1 / (0,3 + mesafe).
+export function nearestComps(listings, subject, k = NEAREST_K) {
+  const m2 = Number(subject.m2);
+  const age = subject.age === "" || subject.age == null ? null : Number(subject.age);
+  const rooms = roomsNumber(subject.rooms);
+  return (listings || [])
+    .filter((l) => l.m2 >= 20 && l.price > 0)
+    .map((l) => {
+      const lr = roomsNumber(l.rooms);
+      const d =
+        Math.abs(Math.log(l.m2 / m2)) / 0.25 +
+        (age != null && l.age != null ? Math.abs(l.age - age) / 8 : 1) +
+        (rooms != null && lr != null ? Math.abs(lr - rooms) * 0.5 : 0.5);
+      return { listing: l, distance: d, weight: 1 / (0.3 + d) };
+    })
+    .sort((a, b) => a.distance - b.distance)
+    .slice(0, k);
+}
+
+// Bu daire için yöntemin ölçülmüş isabeti: daireye en benzer N ilanın her
+// birinin fiyatı, kendisi dışarıda bırakılıp aynı yöntemle tahmin edilir.
+// p80: benzer dairelerin %80'inde tahmin bu yüzde içinde kaldı. İlan fiyatına
+// göre ölçülür; gerçek satışlar ilanlardan daha az dağınık olduğu için temkinli.
+export function measuredAccuracy(pool, subject, n = 12) {
+  const tests = nearestComps(pool, subject, n);
+  if (tests.length < MIN_NEAR_AGE_LISTINGS) return null;
+  const errs = tests
+    .map(({ listing: t }) => {
+      const comps = nearestComps(
+        pool.filter((l) => l.id !== t.id),
+        { m2: t.m2, age: t.age, rooms: t.rooms },
+      );
+      if (comps.length < MIN_NEAR_AGE_LISTINGS) return null;
+      const pred = weightedMedian(
+        comps.map((c) => c.listing.price / c.listing.m2),
+        comps.map((c) => c.weight),
+      );
+      return Math.abs(pred / (t.price / t.m2) - 1);
+    })
+    .filter((e) => e != null)
+    .sort((a, b) => a - b);
+  if (errs.length < MIN_NEAR_AGE_LISTINGS) return null;
+  return {
+    tested: errs.length,
+    p50: percentile(errs, 0.5),
+    p80: percentile(errs, 0.8),
+    within7: errs.filter((e) => e <= 0.07).length / errs.length,
+  };
+}
+
+export function weightedMedian(values, weights) {
+  const rows = values.map((v, i) => [v, weights[i]]).sort((a, b) => a[0] - b[0]);
+  const total = rows.reduce((s, r) => s + r[1], 0);
+  let acc = 0;
+  for (const [v, w] of rows) {
+    acc += w;
+    if (acc >= total / 2) return v;
+  }
+  return rows.length ? rows[rows.length - 1][0] : null;
+}
 export const CLOSED_BLEND_MIN = 3;
 
 export function nearAgeListings(listings, subjectAge) {
@@ -724,8 +794,10 @@ export function estimateValue({
   factors,
   extraSpread = 0,
   closedComps = [],
+  excludeIds = [],
 }) {
   const f = { ...AVM_FACTOR_DEFAULTS, ...(factors || {}) };
+  const excluded = new Set(excludeIds || []);
   // Sonuç sayfası brüt m² gösteriyor; sadece net bilinen dairede brüt ≈ net×1,2
   // (raporda açıkça yazılır).
   const gross =
@@ -746,8 +818,34 @@ export function estimateValue({
     (l) => l.m2 >= gross * SIZE_MATCH_MIN && l.m2 <= gross * SIZE_MATCH_MAX,
   );
   const useSized = sized.length >= MIN_NEAR_AGE_LISTINGS;
-  const basis = useSized ? sized : near;
-  const nearSummary = basis.length >= MIN_NEAR_AGE_LISTINGS ? summarizeListings(basis) : null;
+  // Yeterli veri varsa baz: tüm mahalleden en benzer K ilan (büyüklük + yaş +
+  // oda), benzerlikle ağırlıklı ortanca. Sert filtreye göre birini-dışarıda-
+  // bırak testinde ortanca hata Atatürk %8,4->%6,7, Atakent %12,7->%8,3,
+  // Bostanlı %19,4->%14,5 (1 Ara 2026). Danışmanın çıkardığı ilanlar katılmaz.
+  const pool = (saleRegion.listings || []).filter(
+    (l) => l.m2 >= 20 && l.price > 0 && !excluded.has(l.id),
+  );
+  const knn =
+    near.length >= MIN_NEAR_AGE_LISTINGS && pool.length >= MIN_NEAR_AGE_LISTINGS
+      ? nearestComps(pool, { m2: gross, age: subject.buildingAge, rooms: subject.roomCount })
+      : null;
+  const basis = knn ? knn.map((c) => c.listing) : useSized ? sized : near;
+  const nearSummary =
+    basis.length >= MIN_NEAR_AGE_LISTINGS
+      ? {
+          ...summarizeListings(basis),
+          ...(knn
+            ? {
+                medianM2: Math.round(
+                  weightedMedian(
+                    knn.map((c) => c.listing.price / c.listing.m2),
+                    knn.map((c) => c.weight),
+                  ),
+                ),
+              }
+            : {}),
+        }
+      : null;
   const fullRegion = saleRegion;
   if (nearSummary) {
     saleRegion = {
@@ -769,11 +867,24 @@ export function estimateValue({
         ? null
         : Number(subject.buildingAge),
     nearCount: near.length,
-    sizeMatched: useSized,
-    basisCount: basis.length,
-    sizeRange: useSized
-      ? [Math.round(gross * SIZE_MATCH_MIN), Math.round(gross * SIZE_MATCH_MAX)]
+    sizeMatched: useSized && !knn,
+    nearest: !!knn,
+    comps: knn
+      ? knn.map((c) => ({ ...c.listing, unit: c.listing.price / c.listing.m2, weight: c.weight }))
       : null,
+    excludedCount: excluded.size,
+    accuracy: knn
+      ? measuredAccuracy(pool, {
+          m2: gross,
+          age: subject.buildingAge,
+          rooms: subject.roomCount,
+        })
+      : null,
+    basisCount: basis.length,
+    sizeRange:
+      useSized && !knn
+        ? [Math.round(gross * SIZE_MATCH_MIN), Math.round(gross * SIZE_MATCH_MAX)]
+        : null,
     enough: !!nearSummary,
     bands: [...new Set(basis.map((l) => l.ageBand).filter(Boolean))],
   };
