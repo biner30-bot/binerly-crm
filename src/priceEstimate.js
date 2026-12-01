@@ -79,6 +79,7 @@ export function parseSearchResults(raw) {
       );
   }
   out.ageBand = detectAgeBand(text);
+  out.filterText = (text.match(/Seçtiklerimi Gizle([\s\S]*?)Tümünü Temizle/) || [])[1] || "";
   const total = text.match(/(\d[\d.]*)\s*ilan\s*bulundu/);
   if (total) out.totalCount = toNumber(total[1]);
   const pages = text.match(/Toplam (\d+) sayfa içerisinde (\d+)\. sayfa/);
@@ -1089,10 +1090,18 @@ export function parseSearchPages(raw) {
     };
   });
   const first = pages[0].parsed;
+  // Aynı aramanın 1. ve 2. sayfası aynı "N ilan bulundu"yu yazar - toplam bir
+  // kez sayılır; farklı yaş aralıkları ise ayrı aramalardır, toplanır.
+  const totalsBySearch = new Map();
+  for (const p of pages) {
+    const key = `${p.ageBand || ""}|${p.parsed.filterText}`;
+    totalsBySearch.set(key, Math.max(totalsBySearch.get(key) || 0, p.parsed.totalCount || 0));
+  }
   return {
     ...first,
     ageBand: null,
-    totalCount: pages.reduce((s, p) => s + (p.parsed.totalCount || 0), 0) || undefined,
+    filterText: null,
+    totalCount: [...totalsBySearch.values()].reduce((s, n) => s + n, 0) || undefined,
     page: null,
     skipped: pages.reduce((s, p) => s + p.parsed.skipped, 0),
     listings: mergeListings(
@@ -1103,7 +1112,40 @@ export function parseSearchPages(raw) {
       ageBand: p.ageBand,
       count: p.listings.length,
       neighborhood: p.parsed.neighborhood,
+      totalCount: p.parsed.totalCount ?? null,
+      filterText: p.parsed.filterText,
     })),
+  };
+}
+
+// Mahallenin tamamını kapsayan (yaş/oda/fiyat... filtresiz) aramada Sahibinden'in
+// yazdığı toplam ilan sayısı; filtreli aramada "listede yok" kalktı demek değildir.
+const COMPLETENESS_BLOCKING_FILTERS =
+  /(Bina Yaşı|Oda Sayısı|Fiyat|m² \(|Bulunduğu Kat|Kat Sayısı|Isıtma|Site İçerisinde|Kimden)/;
+export function unfilteredSearchTotal(parsed) {
+  const totals = (parsed?.pages || [parsed || {}])
+    .filter(
+      (p) => !p.ageBand && p.totalCount && !COMPLETENESS_BLOCKING_FILTERS.test(p.filterText || ""),
+    )
+    .map((p) => p.totalCount);
+  return totals.length ? Math.max(...totals) : null;
+}
+
+// Bugün yapıştırılan sayfalar (tek tek ya da birlikte) aramanın tamamını
+// kapsıyor mu? Danışman sayfaları ayrı ayrı yapıştırmaya devam eder; bugün
+// görülen ilan sayısı filtresiz toplama ulaşınca arama "eksiksiz" sayılır ve
+// önceki kayıtta olup bugün hiç görülmeyen ilanlar "yayından kalktı" olur.
+// m²/fiyatı okunamayan ilanlar (skipped) da görülmüş sayılır - kayıtta
+// olmadıkları için yanlışlıkla "kalktı" da sayılamazlar.
+export function todayCoverage({ total, listings, incoming, skipped = 0, today }) {
+  const seenIds = new Set((incoming || []).map((l) => l.id));
+  for (const l of listings || []) if (l.lastSeen === today) seenIds.add(l.id);
+  const seen = seenIds.size + skipped;
+  return {
+    total: total ?? null,
+    seen,
+    seenIds,
+    complete: total != null && seen >= total,
   };
 }
 

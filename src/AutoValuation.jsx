@@ -47,6 +47,8 @@ import {
   summarizeListings,
   appendRemovedListings,
   normalizePlace,
+  unfilteredSearchTotal,
+  todayCoverage,
 } from "./priceEstimate";
 
 const DISCLAIMER =
@@ -1076,48 +1078,66 @@ export function RegionPaste({
   };
 
   // Yaş aralığı menüden değiştirilebildiği için birleştirme/özet her çizimde.
-  const incoming = draft ? draft.parsed.listings.map(withAge) : [];
-  // Eksiksiz arama: tek sayfa, yaş/oda/fiyat filtresi yok, toplam = okunan.
-  const pasteComplete =
-    !!draft &&
-    !draft.parsed.pages &&
-    !draft.parsed.ageBand &&
-    (!draft.parsed.page || draft.parsed.page.total === 1) &&
-    draft.parsed.totalCount != null &&
-    draft.parsed.totalCount <= draft.parsed.listings.length &&
-    !/(Bina Yaşı|Oda Sayısı|Fiyat|m² \(|Bulunduğu Kat|Kat Sayısı|Isıtma|Site İçerisinde|Kimden)/.test(
-      (text.match(/Seçtiklerimi Gizle([\s\S]*?)Tümünü Temizle/) || [])[1] || "",
-    );
+  // lastSeen: bugün hangi ilanların görüldüğü - ayrı ayrı yapıştırılan
+  // sayfaların aramanın tamamını kapsayıp kapsamadığı buradan anlaşılır.
+  const today = istanbulToday();
+  const incoming = draft
+    ? draft.parsed.listings.map(withAge).map((l) => ({ ...l, lastSeen: today }))
+    : [];
   const draftListings = draft
     ? draft.merged
       ? mergeListings(draft.existing.listings, incoming)
       : incoming
     : [];
   const summary = draft ? summarizeListings(draftListings) : null;
+  // Elle yaş aralığı seçildiyse arama filtreliydi - toplam mahallenin tamamı değil.
+  const coverage =
+    draft && !draft.groups
+      ? todayCoverage({
+          total: !multiPage && ageBandLabel ? null : unfilteredSearchTotal(draft.parsed),
+          listings: draftListings,
+          incoming,
+          skipped: draft.parsed.skipped || 0,
+          today,
+        })
+      : null;
+  const removedNow = coverage?.complete
+    ? (draft.existing?.listings || []).filter((l) => !coverage.seenIds.has(l.id)).length
+    : 0;
 
-  // Piyasa hareketi sadece önceki güncelleme başka bir gündeyse hesaplanır -
-  // aynı gün aynı aramanın 2. sayfası "yeni ilan" sayılmasın.
-  const movesFor = (existingRegion, incomingRows, complete) => {
+  // Piyasa hareketi (yeni ilan, fiyat düşüşü) sadece önceki güncelleme başka
+  // bir gündeyse hesaplanır - aynı gün aynı aramanın 2. sayfası "yeni ilan"
+  // sayılmasın. Kalkan ilan sayısı ise aynı gün tamamlanan aramada da yazılır.
+  const movesFor = (existingRegion, incomingRows, cov) => {
     if (!existingRegion?.listings?.length) return existingRegion?.marketMoves ?? null;
-    const today = istanbulToday();
-    if (String(existingRegion.asOf || "") >= today) return existingRegion.marketMoves ?? null;
-    return marketMoves(existingRegion.listings, incomingRows, { complete, today });
+    if (String(existingRegion.asOf || "") >= today) {
+      const moves = existingRegion.marketMoves ?? null;
+      if (!cov?.complete || !moves) return moves;
+      return {
+        ...moves,
+        removedCount: existingRegion.listings.filter((l) => !cov.seenIds.has(l.id)).length,
+      };
+    }
+    return marketMoves(existingRegion.listings, incomingRows, {
+      complete: !!cov?.complete,
+      today,
+    });
   };
-  const regionFrom = (base, listings, existingRegion, summ, moves, incomingRows) => {
-    // Kalkan ilan sadece eksiksiz aramada bilinir (moves.removedCount dolu olur);
-    // o zaman aktif listeden de çıkarılır - satılmış ev emsal sayılmasın.
-    const knowsRemoved =
-      moves?.removedCount != null && !!incomingRows && !!existingRegion?.listings?.length;
-    const incomingIds = knowsRemoved ? new Set(incomingRows.map((l) => l.id)) : null;
-    const activeListings = knowsRemoved ? listings.filter((l) => incomingIds.has(l.id)) : listings;
+  const regionFrom = (base, listings, existingRegion, summ, moves, cov) => {
+    // Kalkan ilan sadece eksiksiz aramada bilinir; o zaman aktif listeden de
+    // çıkarılır - satılmış ev emsal sayılmasın. Bayrak kayıttaki eski
+    // marketMoves'tan çıkarılmaz: aynı gün sonra yapıştırılan filtreli bir
+    // sayfa bölgeyi o sayfanın ilanlarına indiriyordu.
+    const knowsRemoved = !!cov?.complete && !!existingRegion?.listings?.length;
+    const activeListings = knowsRemoved ? listings.filter((l) => cov.seenIds.has(l.id)) : listings;
     const activeSummary = knowsRemoved ? summarizeListings(activeListings) || summ : summ;
     return regionRow(base, activeListings, existingRegion, activeSummary, moves, {
       removedListings: knowsRemoved
         ? appendRemovedListings(
             existingRegion.removedListings,
             existingRegion.listings,
-            incomingRows,
-            istanbulToday(),
+            [...cov.seenIds].map((id) => ({ id })),
+            today,
           )
         : existingRegion?.removedListings,
     });
@@ -1141,7 +1161,19 @@ export function RegionPaste({
     searchUrl: normalizeSahibindenUrl(searchUrl) || existingRegion?.searchUrl || "",
     ...(moves !== undefined ? { marketMoves: moves } : {}),
     listings: stampFirstSeen(listings, regionPrices, istanbulToday()).map(
-      ({ id, m2, rooms, price, date, age, ageBand, neighborhood, firstSeen, firstPrice }) => ({
+      ({
+        id,
+        m2,
+        rooms,
+        price,
+        date,
+        age,
+        ageBand,
+        neighborhood,
+        firstSeen,
+        firstPrice,
+        lastSeen,
+      }) => ({
         id,
         m2,
         rooms,
@@ -1152,6 +1184,7 @@ export function RegionPaste({
         neighborhood: neighborhood ?? null,
         firstSeen,
         firstPrice,
+        lastSeen: lastSeen ?? null,
       }),
     ),
   });
@@ -1164,7 +1197,7 @@ export function RegionPaste({
         const existingG = latestRegion(regionPrices, base);
         const mergeableG =
           existingG && existingG.source === "ilan_yapistirma" && daysSince(existingG.asOf) <= 14;
-        const inc = g.listings.map(withAge);
+        const inc = g.listings.map(withAge).map((l) => ({ ...l, lastSeen: today }));
         const all = mergeableG ? mergeListings(existingG.listings, inc) : inc;
         return {
           base,
@@ -1188,8 +1221,8 @@ export function RegionPaste({
         g.listings,
         g.existing,
         g.summary,
-        movesFor(g.existing, g.incoming, false),
-        g.incoming,
+        movesFor(g.existing, g.incoming, null),
+        null,
       );
       if (await onSaveRegion(region)) {
         savedCount += 1;
@@ -1254,14 +1287,21 @@ export function RegionPaste({
       draftListings,
       draft.existing,
       summary,
-      movesFor(draft.existing, incoming, pasteComplete),
-      incoming,
+      movesFor(draft.existing, incoming, coverage),
+      coverage,
     );
     const added = draftListings.length - (draft.merged ? draft.existing.listings.length : 0);
+    const coverageNote = coverage?.complete
+      ? removedNow > 0
+        ? ` Aramanın tamamı okundu - ${removedNow} ilan yayından kalkmış.`
+        : " Aramanın tamamı okundu."
+      : coverage?.total != null
+        ? ` Bugün ${coverage.seen}/${coverage.total} ilan okundu - kalan sayfaları da yapıştırırsanız yayından kalkan ilanlar tespit edilir.`
+        : "";
     save(region).then((ok) => {
       if (ok)
         notify(
-          `${region.neighborhood} bölgesine ${Math.max(added, 0)} yeni ilan eklendi${draft.parsed.pages ? "" : draft.parsed.ageBand ? ` (${draft.parsed.ageBand})` : ""} - toplam ${region.listingCount} ilan.`,
+          `${region.neighborhood} bölgesine ${Math.max(added, 0)} yeni ilan eklendi${draft.parsed.pages ? "" : draft.parsed.ageBand ? ` (${draft.parsed.ageBand})` : ""} - toplam ${region.listingCount} ilan.${coverageNote}`,
           "success",
         );
     });
@@ -1311,7 +1351,8 @@ export function RegionPaste({
           <li>Liste görünümünde "sayfa başına 50" seçin.</li>
           <li>
             Sayfada Ctrl+A, Ctrl+C; buraya Ctrl+V. Birden fazla sayfa varsa her birini ayrı
-            yapıştırın.
+            yapıştırın. Filtresiz aramanın bütün sayfaları aynı gün yapıştırılırsa yayından kalkan
+            ilanlar da tespit edilir.
           </li>
           <li>
             Diğer yaş aralıklarını da (0-5, 6-10, 11-20, 21-30, 31+) aynı şekilde ekleyin - 14 gün
@@ -1446,12 +1487,30 @@ export function RegionPaste({
             fiyatı <b>{fmtUnit(summary.medianM2)}</b>, tipik daire {summary.medianArea} m².
           </p>
           <Notices items={checkItems} />
-          {draft.parsed.page && draft.parsed.page.current < draft.parsed.page.total && (
-            <p style={{ fontSize: 12, margin: "0 0 6px", color: "var(--text-warning)" }}>
-              Aramada {draft.parsed.page.total} sayfa var. Kaydettikten sonra diğer sayfaları da
-              yapıştırırsanız ilanlar birleştirilir (ya da sayfa başına 50 sonuç seçin).
-            </p>
-          )}
+          {coverage?.total != null &&
+            (coverage.complete ? (
+              <p style={{ fontSize: 12, margin: "0 0 6px", color: "var(--text-success)" }}>
+                <i className="ti ti-circle-check" aria-hidden="true" /> Bu aramanın tamamı bugün
+                okundu ({coverage.total} ilan)
+                {removedNow > 0
+                  ? ` - önceki kayıtta olup artık yayında olmayan ${removedNow} ilan "yayından kalktı" olarak saklanacak.`
+                  : "."}
+              </p>
+            ) : (
+              <p style={{ fontSize: 12, margin: "0 0 6px", color: "var(--text-secondary)" }}>
+                Bugün bu aramanın {coverage.total} ilanından {coverage.seen} tanesi okundu. İsteğe
+                bağlı: kalan sayfaları da bugün yapıştırırsanız yayından kalkan (büyük ihtimalle
+                satılan) ilanlar da tespit edilir. Bölge fiyatı şimdiden kaydedilebilir.
+              </p>
+            ))}
+          {coverage?.total == null &&
+            draft.parsed.page &&
+            draft.parsed.page.current < draft.parsed.page.total && (
+              <p style={{ fontSize: 12, margin: "0 0 6px", color: "var(--text-warning)" }}>
+                Aramada {draft.parsed.page.total} sayfa var. Kaydettikten sonra diğer sayfaları da
+                yapıştırırsanız ilanlar birleştirilir (ya da sayfa başına 50 sonuç seçin).
+              </p>
+            )}
           <div style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
             {!multiPage && (
               <div style={{ flex: "1 1 220px" }}>
@@ -1511,8 +1570,8 @@ export function RegionPaste({
                   draftListings,
                   draft.existing,
                   summary,
-                  movesFor(draft.existing, incoming, pasteComplete),
-                  incoming,
+                  movesFor(draft.existing, incoming, coverage),
+                  coverage,
                 ),
               )
             }
