@@ -181,7 +181,13 @@ export function marketDirection(mv) {
   };
 }
 
-export function analyzeNeighborhood({ option, properties = [], marketIndex = [], factors = {} }) {
+export function analyzeNeighborhood({
+  option,
+  properties = [],
+  marketIndex = [],
+  factors = {},
+  offers = [],
+}) {
   const sale = combine(option.sale);
   const rent = combine(option.rent);
   const { kept, outliers } = clean(sale.listings);
@@ -193,7 +199,7 @@ export function analyzeNeighborhood({ option, properties = [], marketIndex = [],
   const medianUnit = units.length ? pct(units, 0.5) : manual ? manual.medianM2 : null;
 
   // Pazarlık payı: ofisin en az 3 gerçek satışı varsa onunki, yoksa ayardaki.
-  const office = officeAskingDiscount(properties, "satilik");
+  const office = officeAskingDiscount(properties, "satilik", offers);
   const discount =
     office.percent != null
       ? { percent: office.percent, source: "office", count: office.count }
@@ -432,14 +438,25 @@ export function appendHistory(prev, region) {
 // değişir ("8 gündür yayında" diye her ilan taze görünüyordu) - gerçek yayın
 // süresi ilk görülme gününden sayılır. Ofisteki tüm kayıtlarda aynı ilan no aranır.
 export function stampFirstSeen(listings, regions, today) {
+  // İlk görülme günü ve o günkü fiyat (firstPrice): fiyat düşüren ilanların ne
+  // kadar indiği buradan ölçülür - piyasanın kabul ettiği fiyata dair sinyal.
   const known = new Map();
   for (const r of regions || [])
-    for (const l of r.listings || [])
-      if (l.firstSeen && (!known.has(l.id) || l.firstSeen < known.get(l.id)))
-        known.set(l.id, l.firstSeen);
+    for (const l of r.listings || []) {
+      if (!l.firstSeen) continue;
+      const cur = known.get(l.id);
+      if (!cur || l.firstSeen < cur.firstSeen)
+        known.set(l.id, { firstSeen: l.firstSeen, firstPrice: l.firstPrice ?? l.price });
+    }
   return listings.map((l) => {
-    const prev = [l.firstSeen, known.get(l.id)].filter(Boolean).sort()[0];
-    return { ...l, firstSeen: prev && prev < today ? prev : today };
+    const k = known.get(l.id);
+    const seen = [l.firstSeen, k?.firstSeen].filter(Boolean).sort()[0];
+    const isOld = seen && seen < today;
+    return {
+      ...l,
+      firstSeen: isOld ? seen : today,
+      firstPrice: isOld ? (k?.firstPrice ?? l.firstPrice ?? l.price) : (l.firstPrice ?? l.price),
+    };
   });
 }
 

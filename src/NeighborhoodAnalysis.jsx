@@ -233,6 +233,7 @@ function HistorySection({ a }) {
 export function NeighborhoodAnalysisTab({
   regionPrices = [],
   properties = [],
+  offers = [],
   marketIndex = [],
   companySettings,
   agent,
@@ -256,10 +257,11 @@ export function NeighborhoodAnalysisTab({
     ...(companySettings?.realEstateSettings?.avmFactors || {}),
   };
   const a = useMemo(
-    () => (option ? analyzeNeighborhood({ option, properties, marketIndex, factors }) : null),
+    () =>
+      option ? analyzeNeighborhood({ option, properties, marketIndex, factors, offers }) : null,
     // factors her çizimde yeni nesne - içeriği değişmedikçe yeniden hesaplanmasın
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [option, properties, marketIndex, JSON.stringify(factors)],
+    [option, properties, offers, marketIndex, JSON.stringify(factors)],
   );
 
   const openReport = () => {

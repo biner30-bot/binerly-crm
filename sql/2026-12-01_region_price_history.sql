@@ -24,3 +24,11 @@ set listings = (
   from jsonb_array_elements(r.listings) e
 )
 where jsonb_typeof(r.listings) = 'array' and jsonb_array_length(r.listings) > 0 and r.as_of is not null;
+
+-- İlanın ilk görüldüğü günkü fiyatı (fiyat düşürme ölçümü için).
+update public.region_prices r
+set listings = (
+  select jsonb_agg(case when e ? 'firstPrice' then e else e || jsonb_build_object('firstPrice', e->'price') end)
+  from jsonb_array_elements(r.listings) e
+)
+where jsonb_typeof(r.listings) = 'array' and jsonb_array_length(r.listings) > 0;

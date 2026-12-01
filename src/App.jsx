@@ -6800,6 +6800,7 @@ export default function App() {
       {tab === "piyasa" && isRealEstate && (
         <MarketAnalysisTab
           properties={properties}
+          offers={propertyOffers}
           valuations={valuations}
           valuationsLoaded={valuationsLoaded}
           onSaveValuation={saveValuation}
@@ -6846,6 +6847,7 @@ export default function App() {
         <NeighborhoodAnalysisTab
           regionPrices={regionPrices}
           properties={properties}
+          offers={propertyOffers}
           marketIndex={marketIndex}
           companySettings={companySettings}
           agent={selfAgent()}

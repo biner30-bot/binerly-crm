@@ -587,6 +587,7 @@ export function Portfolio({
         >
           <PropertyForm
             key={editing.id || "new"}
+            acceptedOfferAmount={editing.id ? offerSummary(offers, editing.id)?.accepted : null}
             photoCount={photosByProperty[editing.id]?.length || 0}
             initial={editing.id ? editing : editing.prefill || null}
             initialPrivate={editing.id ? propertyPrivate[editing.id] : null}
@@ -735,6 +736,7 @@ export function Portfolio({
       {freeValuation && (
         <Modal title="Fiyat hesapla" onClose={() => setFreeValuation(false)} wide>
           <AutoValuation
+            offers={offers}
             property={null}
             properties={properties}
             regionPrices={regionPrices}
@@ -780,6 +782,7 @@ export function Portfolio({
           wide
         >
           <AutoValuation
+            offers={offers}
             property={valuationProperty}
             properties={properties}
             regionPrices={regionPrices}
@@ -1340,6 +1343,7 @@ export function PropertyForm({
   officeDocs = [],
   onUploadOfficeDoc,
   onDownloadOfficeDoc,
+  acceptedOfferAmount = null,
 }) {
   const [addingOwner, setAddingOwner] = useState(false);
   const [newOwner, setNewOwner] = useState({ name: "", phone: "" });
@@ -1623,13 +1627,21 @@ export function PropertyForm({
             value={f.status}
             onChange={(e) => {
               const status = e.target.value;
+              // Gerçekleşen fiyat Piyasa Analizi'nin tek gerçek işlem verisi -
+              // danışman boş bırakmasın diye kabul edilen teklif tutarı önerilir.
+              const closing = CLOSED_STATUSES.includes(status);
               setF((prev) => ({
                 ...prev,
                 status,
-                details:
-                  CLOSED_STATUSES.includes(status) && !prev.details.closed_on
-                    ? { ...prev.details, closed_on: istanbulToday() }
-                    : prev.details,
+                details: closing
+                  ? {
+                      ...prev.details,
+                      closed_on: prev.details.closed_on || istanbulToday(),
+                      ...(acceptedOfferAmount && !Number(prev.details.closed_price)
+                        ? { closed_price: String(acceptedOfferAmount) }
+                        : {}),
+                    }
+                  : prev.details,
               }));
             }}
             style={{ width: "100%" }}
@@ -2036,6 +2048,26 @@ export function PropertyForm({
                   onChange={(e) => setDetail("closed_price", e.target.value)}
                   style={{ width: "100%" }}
                 />
+                {acceptedOfferAmount &&
+                  (Number(f.details.closed_price) === Number(acceptedOfferAmount) ? (
+                    <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+                      Kabul edilen tekliften dolduruldu - tapudaki bedel farklıysa düzeltin.
+                    </span>
+                  ) : !Number(f.details.closed_price) ? (
+                    <button
+                      type="button"
+                      style={{ fontSize: 11.5, marginTop: 4 }}
+                      onClick={() => setDetail("closed_price", String(acceptedOfferAmount))}
+                    >
+                      Kabul edilen teklifi yaz ({formatTL(acceptedOfferAmount)})
+                    </button>
+                  ) : null)}
+                {!acceptedOfferAmount && !Number(f.details.closed_price) && (
+                  <span style={{ fontSize: 11.5, color: "var(--text-warning)" }}>
+                    Boş bırakmayın - mahallenizin gerçek satış fiyatı ve pazarlık payı bundan
+                    öğrenilir.
+                  </span>
+                )}
               </div>
               <div style={{ flex: "1 1 160px" }}>
                 <label style={labelStyle}>Kapanış tarihi</label>

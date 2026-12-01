@@ -21,6 +21,7 @@ import {
   AVM_FACTOR_DEFAULTS,
   MIN_NEAR_AGE_LISTINGS,
   RECOMMENDED_NEAR_AGE_LISTINGS,
+  CLOSED_BLEND_MAX,
   NEAR_AGE_YEARS,
   ageStats,
   aliasFor,
@@ -983,7 +984,7 @@ export function RegionPaste({
     searchUrl: normalizeSahibindenUrl(searchUrl) || existingRegion?.searchUrl || "",
     ...(moves !== undefined ? { marketMoves: moves } : {}),
     listings: stampFirstSeen(listings, regionPrices, istanbulToday()).map(
-      ({ id, m2, rooms, price, date, age, ageBand, neighborhood, firstSeen }) => ({
+      ({ id, m2, rooms, price, date, age, ageBand, neighborhood, firstSeen, firstPrice }) => ({
         id,
         m2,
         rooms,
@@ -993,6 +994,7 @@ export function RegionPaste({
         ageBand: ageBand ?? null,
         neighborhood: neighborhood ?? null,
         firstSeen,
+        firstPrice,
       }),
     ),
   });
@@ -1640,6 +1642,7 @@ export function AutoValuation({
   hasPropertyPhoto = false,
   notify,
   detailed,
+  offers = [],
 }) {
   // Sekme değişince / sürüm güncellemesiyle sayfa yenilenince girilenler
   // kaybolmasın. Portföy/kayıt sonradan değiştiyse eski taslak kullanılmaz.
@@ -1829,24 +1832,93 @@ export function AutoValuation({
       to ? [...rest, { city: s.city || "", district: s.district || "", from, to }] : rest,
     );
   };
-  const extraSpread = subjectChecks({ subject: s, region: saleRegion, factors }).extraSpread;
+  const closed = useMemo(
+    () =>
+      closedTransactions(
+        properties.filter((p) => p.id !== property?.id),
+        s,
+        "satilik",
+        marketIndex,
+      ),
+    [properties, property?.id, s, marketIndex],
+  );
+  const officeDiscount = useMemo(
+    () => officeAskingDiscount(properties, "satilik", offers),
+    [properties, offers],
+  );
+  // Ofisin en az 3 gerçek işlemi (gerçekleşen satış ya da kabul edilen teklif)
+  // varsa pazarlık payı ayardaki varsayım yerine ondan alınır. Kayıtlı (sabit)
+  // analizde kaydedildiği günkü pay kalır.
+  const [discountFromSetting, setDiscountFromSetting] = useState(false);
+  const autoDiscount = !useSnapshot && officeDiscount.percent != null && !discountFromSetting;
+  const calcFactors = useMemo(
+    () => (autoDiscount ? { ...factors, askingDiscountPercent: officeDiscount.percent } : factors),
+    [autoDiscount, factors, officeDiscount.percent],
+  );
+  const closedComps = useMemo(
+    () =>
+      useSnapshot
+        ? frozen?.closedComps || []
+        : closed.items.map((c) => ({
+            unitToday: c.unitToday,
+            gross:
+              Number(c.property.grossM2) ||
+              (Number(c.property.netM2) ? Number(c.property.netM2) * 1.2 : null),
+          })),
+    [useSnapshot, frozen, closed],
+  );
+  const extraSpread = subjectChecks({
+    subject: s,
+    region: saleRegion,
+    factors: calcFactors,
+  }).extraSpread;
   const result = useMemo(
-    () => estimateValue({ subject: s, saleRegion, rentRegion, marketIndex, factors, extraSpread }),
-    [s, saleRegion, rentRegion, marketIndex, factors, extraSpread],
+    () =>
+      estimateValue({
+        subject: s,
+        saleRegion,
+        rentRegion,
+        marketIndex,
+        factors: calcFactors,
+        extraSpread,
+        closedComps,
+      }),
+    [s, saleRegion, rentRegion, marketIndex, calcFactors, extraSpread, closedComps],
   );
   // Sabit analizde güncel verilerin vereceği değer - sadece bilgi için gösterilir.
   const liveResult = useMemo(() => {
     if (live || !valuation) return null;
+    const liveFactors =
+      officeDiscount.percent != null
+        ? { ...factors, askingDiscountPercent: officeDiscount.percent }
+        : factors;
     const r = estimateValue({
       subject: s,
       saleRegion: liveSaleRegion,
       rentRegion: liveRentRegion,
       marketIndex: liveMarketIndex,
-      factors,
-      extraSpread: subjectChecks({ subject: s, region: liveSaleRegion, factors }).extraSpread,
+      factors: liveFactors,
+      extraSpread: subjectChecks({ subject: s, region: liveSaleRegion, factors: liveFactors })
+        .extraSpread,
+      closedComps: closed.items.map((c) => ({
+        unitToday: c.unitToday,
+        gross:
+          Number(c.property.grossM2) ||
+          (Number(c.property.netM2) ? Number(c.property.netM2) * 1.2 : null),
+      })),
     });
     return r.error ? null : r;
-  }, [live, valuation, s, liveSaleRegion, liveRentRegion, liveMarketIndex, factors]);
+  }, [
+    live,
+    valuation,
+    s,
+    liveSaleRegion,
+    liveRentRegion,
+    liveMarketIndex,
+    factors,
+    officeDiscount.percent,
+    closed,
+  ]);
   const shownMid = useSnapshot ? (result.error ? null : result.value.mid) : valuation?.result?.mid;
   const liveDiffers =
     !!liveResult &&
@@ -1874,17 +1946,6 @@ export function AutoValuation({
     property &&
     onSaveSubject &&
     JSON.stringify(subjectPatch(s)) !== JSON.stringify(subjectPatch(baseline));
-  const closed = useMemo(
-    () =>
-      closedTransactions(
-        properties.filter((p) => p.id !== property?.id),
-        s,
-        "satilik",
-        marketIndex,
-      ),
-    [properties, property?.id, s, marketIndex],
-  );
-  const officeDiscount = useMemo(() => officeAskingDiscount(properties, "satilik"), [properties]);
   const discountDiffers =
     officeDiscount.percent != null &&
     Math.abs(officeDiscount.percent - Number(factors.askingDiscountPercent || 0)) >= 1;
@@ -1920,7 +1981,8 @@ export function AutoValuation({
       inputs: {
         saleRegion: saleRegion || null,
         rentRegion: rentRegion || null,
-        factors,
+        factors: calcFactors,
+        closedComps,
         asOf: useSnapshot && frozen?.asOf ? frozen.asOf : istanbulToday(),
       },
     });
@@ -2518,7 +2580,7 @@ export function AutoValuation({
             )}
           </div>
         )}
-        {discountDiffers && (
+        {!useSnapshot && officeDiscount.percent != null && (
           <div
             style={{
               fontSize: 12.5,
@@ -2530,22 +2592,35 @@ export function AutoValuation({
             }}
           >
             <span style={{ flex: "1 1 240px" }}>
-              Ofisinizin gerçek pazarlık payı <b>%{officeDiscount.percent}</b> (
-              {officeDiscount.count} satışta ilan fiyatından gerçekleşene iniş); hesaplamada %
-              {factors.askingDiscountPercent} kullanılıyor.
+              <i className="ti ti-receipt" aria-hidden="true" /> Ofisinizin gerçek pazarlık payı{" "}
+              <b>%{officeDiscount.percent}</b> ({officeDiscount.closedCount} gerçekleşen satış
+              {officeDiscount.offerCount
+                ? `, ${officeDiscount.offerCount} kabul edilen teklif`
+                : ""}
+              ){" "}
+              {autoDiscount
+                ? `hesapta kullanılıyor${discountDiffers ? ` (ayardaki varsayım %${factors.askingDiscountPercent})` : ""}.`
+                : `- hesapta ayardaki %${factors.askingDiscountPercent} kullanılıyor.`}
             </span>
-            <button
-              type="button"
-              style={{ fontSize: 12 }}
-              onClick={() => {
-                const next = { ...factors, askingDiscountPercent: officeDiscount.percent };
-                setFactors(next);
-                onSaveFactors(next);
-              }}
-            >
-              %{officeDiscount.percent} kullan
-            </button>
+            {discountDiffers && (
+              <button
+                type="button"
+                style={{ fontSize: 12 }}
+                onClick={() => setDiscountFromSetting((v) => !v)}
+              >
+                {autoDiscount
+                  ? `Ayardaki %${factors.askingDiscountPercent}'i kullan`
+                  : `Ofisin %${officeDiscount.percent}'ini kullan`}
+              </button>
+            )}
           </div>
+        )}
+        {!useSnapshot && officeDiscount.percent == null && officeDiscount.count > 0 && (
+          <p style={{ fontSize: 11.5, color: "var(--text-muted)", margin: "6px 0 0" }}>
+            <i className="ti ti-receipt" aria-hidden="true" /> Ofisinizin {officeDiscount.count}{" "}
+            gerçek işlemi var - 3 olunca pazarlık payı varsayım yerine sizin gerçek verinizden
+            hesaplanır.
+          </p>
         )}
         {!rentRegion && saleRegion && (
           <p style={{ fontSize: 11.5, color: "var(--text-muted)", margin: "6px 0 0" }}>
@@ -2690,6 +2765,28 @@ export function AutoValuation({
               Daire bölgedeki tipik daireyle aynı kabul edildi - özellik girdikçe düzeltmeler burada
               görünür.
             </p>
+          )}
+          {result.closedBlend && (
+            <div className="val-formula" style={{ marginTop: 10 }}>
+              <span>
+                İlanlardan <b>{fmtUnit(result.closedBlend.listingUnit)}</b>
+              </span>
+              <i className="ti ti-arrows-join" aria-hidden="true" />
+              <span>
+                {result.closedBlend.count} gerçekleşen satış{" "}
+                <b>{fmtUnit(result.closedBlend.unit)}</b> (ağırlık %
+                {Math.round(result.closedBlend.weight * 100)})
+              </span>
+              <i className="ti ti-equal" aria-hidden="true" />
+              <span className="is-result">
+                <b>{fmtUnit(result.unit)}</b>
+              </span>
+              <small>
+                Ofisinizin bu mahallede benzer büyüklükte son 2 yıldaki satışları (bugüne TCMB ile
+                taşınmış). İşlem sayısı arttıkça ağırlığı artar, en fazla %
+                {Math.round(CLOSED_BLEND_MAX * 100)}.
+              </small>
+            </div>
           )}
           <div style={{ display: "flex", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
             <button

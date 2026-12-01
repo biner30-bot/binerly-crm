@@ -247,6 +247,7 @@ export const RECOMMENDED_NEAR_AGE_LISTINGS = 15;
 // Benzer büyüklük: dairenin brüt m²'sinin 0,7-1,4 katı (55 m² için 39-77 m²).
 export const SIZE_MATCH_MIN = 0.7;
 export const SIZE_MATCH_MAX = 1.4;
+export const CLOSED_BLEND_MAX = 0.6;
 
 export function nearAgeListings(listings, subjectAge) {
   const a = subjectAge === "" || subjectAge == null ? null : Number(subjectAge);
@@ -668,6 +669,7 @@ export function estimateValue({
   marketIndex,
   factors,
   extraSpread = 0,
+  closedComps = [],
 }) {
   const f = { ...AVM_FACTOR_DEFAULTS, ...(factors || {}) };
   // Sonuç sayfası brüt m² gösteriyor; sadece net bilinen dairede brüt ≈ net×1,2
@@ -732,7 +734,25 @@ export function estimateValue({
       adj.reduce((t, a) => t + a.percent, 0),
     ),
   );
-  const unit = saleUnit * (1 + total / 100);
+  const listingUnit = saleUnit * (1 + total / 100);
+  // İlan fiyatı istenen fiyattır; ofisin aynı mahallede benzer büyüklükte
+  // gerçekleşen satışı varsa değere ağırlıkla katılır. Ağırlık işlem sayısıyla
+  // artar (1 işlem %25, 3 işlem %50), en fazla %60 - tek tük işlem ilan
+  // verisinin tamamını ezmesin.
+  const comps = (closedComps || []).filter(
+    (c) => c.unitToday > 0 && (!c.gross || (c.gross >= gross * 0.6 && c.gross <= gross * 1.6)),
+  );
+  let closedBlend = null;
+  let unit = listingUnit;
+  if (comps.length) {
+    const cu = percentile(
+      comps.map((c) => c.unitToday).sort((a, b) => a - b),
+      0.5,
+    );
+    const w = Math.min(CLOSED_BLEND_MAX, comps.length / (comps.length + 3));
+    unit = listingUnit * (1 - w) + cu * w;
+    closedBlend = { count: comps.length, unit: cu, weight: w, listingUnit };
+  }
   const mid = roundTo(unit * gross, 10000);
   // Bant, bölgedeki fiyat dağınıklığından gelir; az ilanla daha geniş tutulur.
   const dispersion =
@@ -753,6 +773,8 @@ export function estimateValue({
     unit,
     adjustments: adj,
     totalPercent: total,
+    listingUnit,
+    closedBlend,
     spread,
     extraSpread,
     ageBasis,
@@ -836,14 +858,34 @@ export function closedTransactions(properties, subject, transactionType, marketI
 // Pazarlık payı = ilan fiyatından gerçekleşene iniş. Mahalle şartı yok - ofisin
 // genel pazarlık alışkanlığı. Fiyat sonradan gerçekleşene çekilmişse (fark 0)
 // veya ilan fiyatı yoksa o kayıt sayılmaz.
-export function officeAskingDiscount(properties, transactionType = "satilik") {
-  const ds = closedRecords(properties, transactionType, [])
-    .filter((r) => r.listPrice && r.closedPrice < r.listPrice * 1.05)
-    .map((r) => (1 - r.closedPrice / r.listPrice) * 100)
+// Kabul edilen teklif de gerçek işlem sinyalidir (gerçekleşen fiyatı henüz
+// girilmemiş portföylerde): anlaşılan tutar / ilan fiyatı. Aynı portföy iki kez
+// sayılmaz - gerçekleşen fiyat varsa o kullanılır.
+export function officeAskingDiscount(properties, transactionType = "satilik", offers = []) {
+  const closed = closedRecords(properties, transactionType, []).filter(
+    (r) => r.listPrice && r.closedPrice < r.listPrice * 1.05,
+  );
+  const counted = new Set(closed.map((r) => r.property.id));
+  const cutoff = Date.now() - CLOSED_LOOKBACK_DAYS * 86400000;
+  const byId = new Map(properties.map((p) => [p.id, p]));
+  const fromOffers = (offers || [])
+    .filter((o) => o.status === "kabul" && !counted.has(o.propertyId))
+    .map((o) => {
+      const p = byId.get(o.propertyId);
+      const amount = Number(o.counterAmount || o.amount);
+      const list = Number(p?.price);
+      const at = new Date(o.respondedAt || o.offeredAt || o.createdAt || 0).getTime();
+      if (!p || p.transactionType !== transactionType || !(amount > 0) || !(list > 0)) return null;
+      if (at && at < cutoff) return null;
+      return amount < list * 1.05 ? (1 - amount / list) * 100 : null;
+    })
+    .filter((d) => d != null);
+  const ds = [...closed.map((r) => (1 - r.closedPrice / r.listPrice) * 100), ...fromOffers]
     .filter((d) => d > 0.1 && d < 40)
     .sort((a, b) => a - b);
-  if (ds.length < 3) return { count: ds.length, percent: null };
-  return { count: ds.length, percent: Math.round(percentile(ds, 0.5) * 10) / 10 };
+  const out = { count: ds.length, closedCount: closed.length, offerCount: fromOffers.length };
+  if (ds.length < 3) return { ...out, percent: null };
+  return { ...out, percent: Math.round(percentile(ds, 0.5) * 10) / 10 };
 }
 
 // Birden fazla arama sayfası aynı kutuya peş peşe yapıştırılabilir (ör. önce
