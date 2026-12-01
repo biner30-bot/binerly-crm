@@ -176,6 +176,55 @@ function ChangeChip({ label, c }) {
   );
 }
 
+// İlan fiyatı ile piyasanın kabul ettiği fiyat arasındaki farkın izleri.
+function SignalsSection({ a }) {
+  const g = a.signals;
+  if (!g) return null;
+  return (
+    <div style={box}>
+      <Head icon="ti-scale" title="Satılabilir fiyat sinyalleri" />
+      {g.cutCount || g.removedCount ? (
+        <div className="val-chips">
+          {g.cutCount > 0 && (
+            <span className="val-chip is-warning">
+              <i className="ti ti-trending-down" aria-hidden="true" />
+              {g.cutCount} ilan fiyat kırdı (%{Math.round(g.cutShare * 100)}), ortanca %
+              {dec(g.cutMedianPct)} indirim
+            </span>
+          )}
+          {g.removedCount > 0 && (
+            <span className="val-chip">
+              <i className="ti ti-circle-check" aria-hidden="true" />
+              {g.removedCount} ilan yayından kalktı
+              {g.removedMedianUnit
+                ? ` · kalkmadan önce ortanca ${fmtUnit(g.removedMedianUnit)}`
+                : ""}
+            </span>
+          )}
+          {g.removedVsActivePct != null && (
+            <span className={`val-chip ${g.removedVsActivePct < 0 ? "is-accent" : ""}`}>
+              <i className="ti ti-arrows-diff" aria-hidden="true" />
+              Kalkanlar aktif ilanlardan %{dec(Math.abs(g.removedVsActivePct))}{" "}
+              {g.removedVsActivePct < 0 ? "ucuz" : "pahalı"}
+            </span>
+          )}
+          {g.removedMedianDays != null && (
+            <span className="val-chip">
+              <i className="ti ti-clock" aria-hidden="true" />
+              Kalkanlar ortanca {nf(g.removedMedianDays)} gün yayında kaldı
+            </span>
+          )}
+        </div>
+      ) : null}
+      <p className="nb-note" style={g.cutCount || g.removedCount ? undefined : { margin: 0 }}>
+        {g.enough
+          ? "Fiyat kıran ve yayından kalkan ilanlar, satıcı beklentisi ile piyasanın kabul ettiği fiyat arasındaki farkı gösterir. Kalkanların bir kısmı satılmadan geri çekilmiş olabilir - kesin satış fiyatı değildir."
+          : "Henüz yeterli sinyal yok (en az 5 fiyat kıran ya da yayından kalkan ilan). Aynı aramayı tek sayfa ve filtresiz olarak 1-2 haftada bir yeniden yapıştırın - fiyat kıran ve yayından kalkan ilanlar birikir; piyasanın gerçekte kabul ettiği fiyat buradan okunur."}
+      </p>
+    </div>
+  );
+}
+
 function HistorySection({ a }) {
   const tr = a.trend;
   if (!tr) return null;
@@ -720,6 +769,8 @@ function Analysis({ a, agent, onReport, onUpdate }) {
           )}
         </div>
       )}
+
+      <SignalsSection a={a} />
 
       <HistorySection a={a} />
 

@@ -395,6 +395,7 @@ export function analyzeNeighborhood({
       : null,
     trend: trendOf(history, option.rent),
     moves: mv && mv.comparedWith > 0 ? mv : null,
+    signals: marketClearingSignals(option.sale, asOf),
     direction: marketDirection(mv),
     rent: rentInfo,
     closed,
@@ -513,5 +514,55 @@ function trendOf(history, rentRecords) {
     m12: back(365),
     stock: { from: first.listingCount, to: last.listingCount },
     rooms,
+  };
+}
+
+// ---- Satılabilir fiyat sinyalleri ----
+// İlan fiyatı satıcının beklentisi; piyasanın kabul ettiği fiyata dair ilan
+// verisindeki iki iz: (1) fiyat kıran ilanlar ne kadar indi, (2) yayından
+// kalkan (satılan/geri çekilen) ilanlar kalkmadan önce hangi fiyattaydı ve
+// aktif ilanlardan ne kadar ucuzdu. Kalkanlar arasında geri çekilenler de
+// olduğu için kesin satış değil - yeterli sayı birikince yorumlanır.
+const SIGNAL_MIN = 5;
+const SIGNAL_LOOKBACK_DAYS = 180;
+export function marketClearingSignals(records, refDate) {
+  const ref = refDate || new Date().toISOString().slice(0, 10);
+  const active = new Map();
+  const removed = new Map();
+  for (const r of records || []) {
+    for (const l of r.listings || []) if (l.m2 >= 20 && l.price > 0) active.set(l.id, l);
+    for (const l of r.removedListings || [])
+      if (l.m2 >= 20 && l.lastPrice > 0 && dayDiff(l.removedOn, ref) <= SIGNAL_LOOKBACK_DAYS)
+        removed.set(l.id, l);
+  }
+  for (const id of active.keys()) removed.delete(id);
+  const act = [...active.values()];
+  const cuts = act
+    .filter((l) => l.firstPrice && l.firstPrice > l.price * 1.005)
+    .map((l) => (1 - l.price / l.firstPrice) * 100);
+  const rem = [...removed.values()];
+  const remUnits = rem.map((l) => l.lastPrice / l.m2);
+  const actUnits = act.map((l) => l.price / l.m2);
+  const remDays = rem
+    .filter((l) => l.firstSeen && l.removedOn)
+    .map((l) => dayDiff(l.firstSeen, l.removedOn));
+  const remCut = rem
+    .filter((l) => l.firstPrice > l.lastPrice * 1.005)
+    .map((l) => (1 - l.lastPrice / l.firstPrice) * 100);
+  return {
+    activeCount: act.length,
+    cutCount: cuts.length,
+    cutShare: act.length ? cuts.length / act.length : 0,
+    cutMedianPct: cuts.length ? median(cuts) : null,
+    removedCount: rem.length,
+    removedMedianUnit: remUnits.length ? median(remUnits) : null,
+    removedVsActivePct:
+      remUnits.length >= SIGNAL_MIN && actUnits.length
+        ? (median(remUnits) / median(actUnits) - 1) * 100
+        : null,
+    removedMedianDays: remDays.length ? median(remDays) : null,
+    removedCutCount: remCut.length,
+    removedCutMedianPct: remCut.length ? median(remCut) : null,
+    enough: cuts.length >= SIGNAL_MIN || rem.length >= SIGNAL_MIN,
   };
 }

@@ -560,6 +560,7 @@ function rowToRegionPrice(r) {
     searchUrl: r.search_url || "",
     marketMoves: r.market_moves || null,
     history: r.history || [],
+    removedListings: r.removed_listings || [],
     userId: r.user_id,
   };
 }
@@ -2809,6 +2810,7 @@ export default function App() {
       search_url: r.searchUrl || null,
       ...(r.marketMoves !== undefined ? { market_moves: r.marketMoves } : {}),
       history: appendHistory(regionPrices.find((x) => x.id === r.id)?.history || r.history, r),
+      ...(r.removedListings !== undefined ? { removed_listings: r.removedListings || [] } : {}),
       updated_at: new Date().toISOString(),
     };
     // Benzersizlik ifade-indeksinde (lower(...)) olduğu için upsert onConflict

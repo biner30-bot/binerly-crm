@@ -1052,6 +1052,29 @@ export const istanbulToday = () =>
     day: "2-digit",
   }).format(new Date());
 
+// Eksiksiz arama yeniden yapıştırılınca önceki kayıtta olup artık olmayan
+// ilanlar: satılmış ya da geri çekilmiş. Son fiyatları ve yayın süreleri
+// "piyasanın kabul ettiği fiyat"ın tek ilan-dışı izi - birikerek saklanır.
+const REMOVED_KEEP = 300;
+export function appendRemovedListings(prevRemoved, previous, incoming, today) {
+  const seen = new Set((incoming || []).map((l) => l.id));
+  const fresh = (previous || [])
+    .filter((l) => !seen.has(l.id))
+    .map((l) => ({
+      id: l.id,
+      m2: l.m2,
+      rooms: l.rooms,
+      age: l.age ?? null,
+      ageBand: l.ageBand ?? null,
+      lastPrice: l.price,
+      firstPrice: l.firstPrice ?? l.price,
+      firstSeen: l.firstSeen ?? null,
+      removedOn: today,
+    }));
+  const known = new Set(fresh.map((l) => l.id));
+  return [...(prevRemoved || []).filter((l) => !known.has(l.id)), ...fresh].slice(-REMOVED_KEEP);
+}
+
 // Bölge güncellenirken önceki ilanlarla karşılaştırma. "Kalkan" sayısı sadece
 // arama eksiksizse (tek sayfa, filtresiz, toplam = okunan) hesaplanır - aksi
 // halde sayfada olmamak kalktı demek değildir.
@@ -1070,7 +1093,8 @@ export function marketMoves(previous, incoming, { complete = false, today } = {}
       drops.push({ id: l.id, from: old.price, to: l.price });
   }
   const seen = new Set(inc.map((l) => l.id));
-  const removed = complete ? (previous || []).filter((l) => !seen.has(l.id)).length : null;
+  const removedRows = complete ? (previous || []).filter((l) => !seen.has(l.id)) : null;
+  const removed = removedRows ? removedRows.length : null;
   const ref = today ? new Date(`${today}T00:00:00`) : new Date();
   const ages = inc
     .filter((l) => l.date)

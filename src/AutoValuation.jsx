@@ -14,7 +14,7 @@ import {
   streetViewUrl,
 } from "./geo";
 import { ageCoverage, bandForAge, pasteChecks, subjectChecks } from "./valuationChecks";
-import { stampFirstSeen } from "./neighborhoodStats";
+import { marketClearingSignals, stampFirstSeen } from "./neighborhoodStats";
 import { PROPERTY_DETAIL_FIELDS, PROPERTY_TYPE_OPTIONS, ROOM_COUNT_OPTIONS } from "./realEstate";
 import {
   AGE_BANDS,
@@ -45,6 +45,7 @@ import {
   istanbulToday,
   regionKey,
   summarizeListings,
+  appendRemovedListings,
 } from "./priceEstimate";
 
 const DISCLAIMER =
@@ -1002,7 +1003,27 @@ export function RegionPaste({
     if (String(existingRegion.asOf || "") >= today) return existingRegion.marketMoves ?? null;
     return marketMoves(existingRegion.listings, incomingRows, { complete, today });
   };
-  const regionFrom = (base, listings, existingRegion, summ, moves) => ({
+  const regionFrom = (base, listings, existingRegion, summ, moves, incomingRows) => {
+    // Kalkan ilan sadece eksiksiz aramada bilinir (moves.removedCount dolu olur);
+    // o zaman aktif listeden de çıkarılır - satılmış ev emsal sayılmasın.
+    const knowsRemoved =
+      moves?.removedCount != null && !!incomingRows && !!existingRegion?.listings?.length;
+    const incomingIds = knowsRemoved ? new Set(incomingRows.map((l) => l.id)) : null;
+    const activeListings = knowsRemoved ? listings.filter((l) => incomingIds.has(l.id)) : listings;
+    const activeSummary = knowsRemoved ? summarizeListings(activeListings) || summ : summ;
+    return regionRow(base, activeListings, existingRegion, activeSummary, moves, {
+      removedListings: knowsRemoved
+        ? appendRemovedListings(
+            existingRegion.removedListings,
+            existingRegion.listings,
+            incomingRows,
+            istanbulToday(),
+          )
+        : existingRegion?.removedListings,
+    });
+  };
+  const regionRow = (base, listings, existingRegion, summ, moves, extra) => ({
+    ...extra,
     id: existingRegion?.id,
     city: base.city,
     district: base.district,
@@ -1068,6 +1089,7 @@ export function RegionPaste({
         g.existing,
         g.summary,
         movesFor(g.existing, g.incoming, false),
+        g.incoming,
       );
       if (await onSaveRegion(region)) {
         savedCount += 1;
@@ -1133,6 +1155,7 @@ export function RegionPaste({
       draft.existing,
       summary,
       movesFor(draft.existing, incoming, pasteComplete),
+      incoming,
     );
     const added = draftListings.length - (draft.merged ? draft.existing.listings.length : 0);
     save(region).then((ok) => {
@@ -1389,6 +1412,7 @@ export function RegionPaste({
                   draft.existing,
                   summary,
                   movesFor(draft.existing, incoming, pasteComplete),
+                  incoming,
                 ),
               )
             }
@@ -1982,6 +2006,18 @@ export function AutoValuation({
     property &&
     onSaveSubject &&
     JSON.stringify(subjectPatch(s)) !== JSON.stringify(subjectPatch(baseline));
+  // Aynı mahallenin (ofisteki tüm kayıtları) fiyat kıran / yayından kalkan ilan izi.
+  const clearing = useMemo(() => {
+    if (!liveSaleRegion) return null;
+    const key = (r) =>
+      [r.neighborhood, r.district, r.propertyType]
+        .map((x) => String(x || "").toLocaleLowerCase("tr"))
+        .join("|");
+    const k = key(liveSaleRegion);
+    return marketClearingSignals(
+      regionPrices.filter((r) => r.transactionType === "satilik" && key(r) === k),
+    );
+  }, [regionPrices, liveSaleRegion]);
   const discountDiffers =
     officeDiscount.percent != null &&
     Math.abs(officeDiscount.percent - Number(factors.askingDiscountPercent || 0)) >= 1;
@@ -2656,6 +2692,20 @@ export function AutoValuation({
             <i className="ti ti-receipt" aria-hidden="true" /> Ofisinizin {officeDiscount.count}{" "}
             gerçek işlemi var - 3 olunca pazarlık payı varsayım yerine sizin gerçek verinizden
             hesaplanır.
+          </p>
+        )}
+        {clearing?.enough && (
+          <p style={{ fontSize: 12, color: "var(--text-secondary)", margin: "6px 0 0" }}>
+            <i className="ti ti-scale" aria-hidden="true" /> Satılabilir fiyat sinyali:{" "}
+            {[
+              clearing.cutCount &&
+                `${clearing.cutCount} ilan fiyat kırdı (ortanca %${String(Math.round(clearing.cutMedianPct * 10) / 10).replace(".", ",")})`,
+              clearing.removedVsActivePct != null &&
+                `yayından kalkan ${clearing.removedCount} ilan aktiflerden %${String(Math.abs(Math.round(clearing.removedVsActivePct * 10) / 10)).replace(".", ",")} ${clearing.removedVsActivePct < 0 ? "ucuzdu" : "pahalıydı"}`,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+            . Pazarlık payını (%{calcFactors.askingDiscountPercent}) bununla karşılaştırın.
           </p>
         )}
         {!rentRegion && saleRegion && (

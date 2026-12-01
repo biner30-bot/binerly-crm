@@ -32,3 +32,8 @@ set listings = (
   from jsonb_array_elements(r.listings) e
 )
 where jsonb_typeof(r.listings) = 'array' and jsonb_array_length(r.listings) > 0;
+
+-- Eksiksiz arama yeniden yapıştırılınca yayından kalkan ilanlar (son fiyat, ilk
+-- fiyat, ilk görülme, kalkış günü) - "satılabilir fiyat" ölçümü için birikir.
+alter table public.region_prices
+  add column if not exists removed_listings jsonb not null default '[]'::jsonb;
