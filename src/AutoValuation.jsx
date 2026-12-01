@@ -541,6 +541,32 @@ function AddressSection({ s, setS, hasPropertyPhoto, notify, focus, top }) {
     };
   }, [a.street, s.neighborhood, s.district, s.city, hasLoc]);
 
+  // İl/ilçe/mahalle her değiştirildiğinde harita oraya gider - iğne olsa bile
+  // (kullanıcı isteği). Açılışta çalışmaz: kayıtlı iğneden uzaklaşmasın. Adres
+  // aramasından bina seçildiyse (focus) alanlar da dolar; o zaman binada kalır.
+  const [areaFocus, setAreaFocus] = useState(null);
+  const lastArea = useRef(`${s.city}|${s.district}|${s.neighborhood}`);
+  const focusRef = useRef(focus);
+  focusRef.current = focus;
+  useEffect(() => {
+    const key = `${s.city}|${s.district}|${s.neighborhood}`;
+    if (key === lastArea.current) return undefined;
+    lastArea.current = key;
+    if (!s.city && !s.district && !s.neighborhood) return undefined;
+    let alive = true;
+    const t = setTimeout(() => {
+      if (focusRef.current?.at && Date.now() - focusRef.current.at < 4000) return;
+      geocodeArea({ neighborhood: s.neighborhood, district: s.district, city: s.city }).then(
+        (c) => alive && c && setAreaFocus({ ...c, at: Date.now() }),
+      );
+    }, 500);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [s.city, s.district, s.neighborhood]);
+  const mapFocus = !areaFocus ? focus : !focus || areaFocus.at > focus.at ? areaFocus : focus;
+
   const field = (k, label, flex = "1 1 120px") => (
     <div style={{ flex }}>
       <label style={labelStyle}>{label}</label>
@@ -601,7 +627,7 @@ function AddressSection({ s, setS, hasPropertyPhoto, notify, focus, top }) {
               <LocationMap
                 location={s.location}
                 center={center}
-                focus={focus}
+                focus={mapFocus}
                 onChange={(loc) => setS((p) => ({ ...p, location: loc }))}
               />
             </Suspense>

@@ -61,7 +61,7 @@ export function normalizeStreet(raw) {
 // OSM'de Beyazevler): mahalleyle birlikte aranan sokak hiç bulunmuyor, harita
 // yerinden kıpırdamıyordu. Önce tam, sonra mahallesiz, en son alan düzeyinde.
 export async function geocodeArea({ street, neighborhood, district, city }) {
-  if (!district && !neighborhood) return null;
+  if (!district && !neighborhood && !city) return null;
   const join = (...parts) => [...parts, "Türkiye"].filter(Boolean).join(", ");
   // Sahibinden'den gelen "Kazımdirik Mh." -> "Kazımdirik Mh. Mahallesi" aranıyordu:
   // Nominatim bulamıyor, harita ilçeye (Muradiye'de OSB'ye) gidiyordu.
@@ -77,7 +77,9 @@ export async function geocodeArea({ street, neighborhood, district, city }) {
   const hit =
     (mah && (await nominatim(join(mah, district, city)))) ||
     (district && (await nominatim(join(district, city))));
-  return hit ? { ...hit, zoom: mah ? 15 : 13 } : null;
+  if (hit) return { ...hit, zoom: mah ? 15 : 13 };
+  const cityHit = city && (await nominatim(join(city)));
+  return cityHit ? { ...cityHit, zoom: 10 } : null;
 }
 
 // Haritadaki yazarken-öneren arama. Nominatim'in kullanım politikası otomatik
