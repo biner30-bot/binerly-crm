@@ -601,6 +601,10 @@ export const AVM_FACTOR_DEFAULTS = {
   tenantNoEviction: -12,
   tenantWithEviction: -3,
   cornerPlot: 2,
+  // Müstakil/villada arsa en belirleyici etken ama emsal ilanlarda görünmüyor -
+  // ölçülmüş değil, kullanıcının belirlediği başlangıç (büyük +%8, 1 Ara 2026).
+  gardenNone: -4,
+  gardenLarge: 8,
   rentDiscountPercent: 3,
 };
 
@@ -639,6 +643,8 @@ export const AVM_FACTOR_LABELS = {
   tenantNoEviction: "Kiracılı, tahliye taahhüdü yok",
   tenantWithEviction: "Kiracılı, tahliye taahhüdü var",
   cornerPlot: "Köşe konum",
+  gardenNone: "Müstakil/villa: bahçe yok / çok küçük",
+  gardenLarge: "Müstakil/villa: büyük bahçe",
   rentDiscountPercent: "Kira ilanı pazarlık payı (%)",
 };
 
@@ -687,6 +693,10 @@ function floorAdjustment(floor, totalFloors, f) {
     return { label: "Kat: en üst kat", percent: f.floorTop };
   return null;
 }
+
+// realEstate.js'teki GARDEN_PROPERTY_TYPES ile aynı; api/ bu dosyayı Node'da
+// import ettiği için buradan uzantısız import yapılamıyor.
+const GARDEN_PROPERTY_TYPES = ["Müstakil Ev", "Villa"];
 
 const asList = (v) => (Array.isArray(v) ? v : v ? String(v).split(/,\s*/) : []);
 
@@ -757,6 +767,12 @@ export function featureAdjustments(subject, region, rawFactors, { forRent = fals
   else if (d.heating === "Yerden Isıtma")
     adj.push({ label: "Yerden ısıtma", percent: f.heatingFloor });
   if (d.corner === "Evet") adj.push({ label: "Köşe konum", percent: f.cornerPlot });
+  // Tip değişince eski seçim details'te kalabilir - daireye bahçe düzeltmesi sızmasın.
+  if (GARDEN_PROPERTY_TYPES.includes(subject.propertyType)) {
+    if (d.garden === "Büyük") adj.push({ label: "Büyük bahçe", percent: f.gardenLarge });
+    else if (d.garden === "Yok / çok küçük")
+      adj.push({ label: "Bahçe yok / çok küçük", percent: f.gardenNone });
+  }
 
   // Piyasa kirası (boş teslim) tapu ve mevcut kiracıdan etkilenmez - sadece satışta.
   if (!forRent) {

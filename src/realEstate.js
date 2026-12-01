@@ -25,6 +25,8 @@ export const ROOM_COUNT_OPTIONS = [
   "6+ üzeri",
 ];
 
+export const GARDEN_PROPERTY_TYPES = ["Müstakil Ev", "Villa"];
+
 export const PROPERTY_TYPE_OPTIONS = [
   "Daire",
   "Rezidans",
@@ -152,6 +154,16 @@ export const PROPERTY_DETAIL_FIELDS = [
   { group: "bina", key: "site_name", label: "Site adı", type: "text" },
   { group: "bina", key: "dues", label: "Aidat (TL)", type: "number" },
   { group: "bina", key: "corner", label: "Köşe konum", type: "select", options: ["Evet", "Hayır"] },
+  // types: alan sadece bu emlak tiplerinde gösterilir. Seçenek metinleri
+  // priceEstimate.js featureAdjustments eşlemesiyle birebir aynı olmalı.
+  {
+    group: "bina",
+    key: "garden",
+    label: "Bahçe büyüklüğü",
+    type: "select",
+    options: ["Yok / çok küçük", "Normal", "Büyük"],
+    types: GARDEN_PROPERTY_TYPES,
+  },
   {
     group: "bina",
     key: "facade",

@@ -44,7 +44,9 @@ export function ListingPackage({ property: p, photos, getSignedUrls, notify }) {
   const texts = buildEmlakListingTexts(propertyAsListingDeal(p));
 
   const detailRows = PROPERTY_DETAIL_FIELDS.filter(
-    (d) => !d.only || d.only.includes(p.transactionType),
+    (d) =>
+      (!d.only || d.only.includes(p.transactionType)) &&
+      (!d.types || d.types.includes(p.propertyType)),
   )
     .map((d) => {
       const v = p.details?.[d.key];

@@ -1433,7 +1433,9 @@ export function PropertyForm({
     setF((prev) => ({ ...prev, details: { ...prev.details, [key]: value } }));
 
   const visibleDetailFields = PROPERTY_DETAIL_FIELDS.filter(
-    (d) => !d.only || d.only.includes(f.transactionType),
+    (d) =>
+      (!d.only || d.only.includes(f.transactionType)) &&
+      (!d.types || d.types.includes(f.propertyType)),
   );
   const auth = authorizationStatus({
     authorizationStart: f.authorizationStart,

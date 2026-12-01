@@ -15,7 +15,12 @@ import {
 } from "./geo";
 import { ageCoverage, bandForAge, pasteChecks, subjectChecks } from "./valuationChecks";
 import { marketClearingSignals, prospectSignalRecord, stampFirstSeen } from "./neighborhoodStats";
-import { PROPERTY_DETAIL_FIELDS, PROPERTY_TYPE_OPTIONS, ROOM_COUNT_OPTIONS } from "./realEstate";
+import {
+  GARDEN_PROPERTY_TYPES,
+  PROPERTY_DETAIL_FIELDS,
+  PROPERTY_TYPE_OPTIONS,
+  ROOM_COUNT_OPTIONS,
+} from "./realEstate";
 import {
   AGE_BANDS,
   AVM_FACTOR_DEFAULTS,
@@ -306,6 +311,7 @@ function subjectFrom(p) {
       occupancy_permit: d.occupancy_permit || "",
       credit_eligible: d.credit_eligible || "",
       corner: d.corner || "",
+      garden: d.garden || "",
       current_rent: d.current_rent ?? "",
     },
     address: {
@@ -983,6 +989,8 @@ function SubjectForm({ s, setS, regionPrices = [], missing = new Set(), hideLoca
         {checks("facade", "Cephe", optionsFor("facade"))}
         {checks("view", "Manzara", VIEW_OPTIONS)}
         {select("corner", "Köşe konum", optionsFor("corner"), "0 1 120px")}
+        {GARDEN_PROPERTY_TYPES.includes(s.propertyType) &&
+          select("garden", "Bahçe büyüklüğü", optionsFor("garden"), "0 1 160px")}
       </div>
       <div className="val-subhead" style={{ margin: "10px 0 4px" }}>
         Tapu ve kullanım durumu
