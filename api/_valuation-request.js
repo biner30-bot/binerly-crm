@@ -6,7 +6,9 @@
 import crypto from "node:crypto";
 import {
   REGION_STALE_DAYS,
+  closedTransactions,
   estimateValue,
+  officeAskingDiscount,
   istanbulToday,
   findRegion,
   kfeSeriesForCity,
@@ -108,12 +110,62 @@ export async function publicEstimate(supabaseAdmin, ownerId, realEstateSettings,
     .eq("series", series)
     .gte("period", `${new Date().getFullYear() - 3}-01-01`);
   const marketIndex = (idx || []).map((m) => ({ series: m.series, period: m.period, value: Number(m.value) }));
+  // Danışmanın ekranındakiyle aynı hesap: ofisin gerçek pazarlık payı (3+
+  // gerçekleşen satış / kabul edilen teklif) ve mahalledeki 3+ gerçek satış.
+  // Ayrı hesaplanırsa ev sahibine gösterilen aralık danışmanınkinden sapıyordu.
+  const [{ data: propRows, error: propError }, { data: offerRows, error: offerError }] = await Promise.all([
+    supabaseAdmin
+      .from("properties")
+      .select("id, status, transaction_type, property_type, neighborhood, city, price, gross_m2, net_m2, details, created_at")
+      .in("user_id", owners)
+      .is("deleted_at", null),
+    supabaseAdmin
+      .from("property_offers")
+      .select("property_id, status, amount, counter_amount, offered_at, responded_at, created_at")
+      .in("user_id", owners)
+      .eq("status", "kabul")
+      .is("deleted_at", null),
+  ]);
+  if (propError) console.error("valuation-request properties:", propError.message);
+  if (offerError) console.error("valuation-request offers:", offerError.message);
+  const properties = (propRows || []).map((p) => ({
+    id: p.id,
+    status: p.status,
+    transactionType: p.transaction_type,
+    propertyType: p.property_type || "",
+    neighborhood: p.neighborhood || "",
+    city: p.city || "",
+    price: p.price != null ? Number(p.price) : null,
+    grossM2: p.gross_m2 != null ? Number(p.gross_m2) : null,
+    netM2: p.net_m2 != null ? Number(p.net_m2) : null,
+    details: p.details || {},
+    createdAt: p.created_at,
+  }));
+  const offers = (offerRows || []).map((o) => ({
+    propertyId: o.property_id,
+    status: o.status,
+    amount: Number(o.amount),
+    counterAmount: o.counter_amount != null ? Number(o.counter_amount) : null,
+    offeredAt: o.offered_at,
+    respondedAt: o.responded_at,
+    createdAt: o.created_at,
+  }));
+  const officeDiscount = officeAskingDiscount(properties, "satilik", offers);
+  const factors = {
+    ...(realEstateSettings?.avmFactors || {}),
+    ...(officeDiscount.percent != null ? { askingDiscountPercent: officeDiscount.percent } : {}),
+  };
+  const closed = closedTransactions(properties, subject, "satilik", marketIndex);
   const result = estimateValue({
     subject,
     saleRegion,
     rentRegion: null,
     marketIndex,
-    factors: realEstateSettings?.avmFactors || {},
+    factors,
+    closedComps: closed.items.map((c) => ({
+      unitToday: c.unitToday,
+      gross: c.property.grossM2 || (c.property.netM2 ? c.property.netM2 * 1.2 : null),
+    })),
   });
   if (result.error || !result.ageBasis?.enough) return { estimate: null, reason: "age", result };
   // Ev sahibinin girdiği bilgi eksik olabilir - danışman ekranındakinden geniş

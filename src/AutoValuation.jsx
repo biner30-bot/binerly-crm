@@ -46,6 +46,7 @@ import {
   regionKey,
   summarizeListings,
   appendRemovedListings,
+  normalizePlace,
 } from "./priceEstimate";
 
 const DISCLAIMER =
@@ -2010,9 +2011,11 @@ export function AutoValuation({
   const clearing = useMemo(() => {
     if (!liveSaleRegion) return null;
     const key = (r) =>
-      [r.neighborhood, r.district, r.propertyType]
-        .map((x) => String(x || "").toLocaleLowerCase("tr"))
-        .join("|");
+      [
+        normalizePlace(r.neighborhood),
+        normalizePlace(r.district),
+        String(r.propertyType || "Daire").toLocaleLowerCase("tr"),
+      ].join("|");
     const k = key(liveSaleRegion);
     return marketClearingSignals(
       regionPrices.filter((r) => r.transactionType === "satilik" && key(r) === k),

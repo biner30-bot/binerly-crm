@@ -248,6 +248,7 @@ export const RECOMMENDED_NEAR_AGE_LISTINGS = 15;
 export const SIZE_MATCH_MIN = 0.7;
 export const SIZE_MATCH_MAX = 1.4;
 export const CLOSED_BLEND_MAX = 0.6;
+export const CLOSED_BLEND_MIN = 3;
 
 export function nearAgeListings(listings, subjectAge) {
   const a = subjectAge === "" || subjectAge == null ? null : Number(subjectAge);
@@ -790,14 +791,15 @@ export function estimateValue({
   const listingUnit = saleUnit * (1 + total / 100);
   // İlan fiyatı istenen fiyattır; ofisin aynı mahallede benzer büyüklükte
   // gerçekleşen satışı varsa değere ağırlıkla katılır. Ağırlık işlem sayısıyla
-  // artar (1 işlem %25, 3 işlem %50), en fazla %60 - tek tük işlem ilan
-  // verisinin tamamını ezmesin.
+  // artar (3 işlem %50, 6 işlem %60 sınırı). En az 3 işlem şart: raporda ilan
+  // bazlı hesap da göründüğü için 1-2 işlemle tek bir satışın fiyatı geri
+  // hesaplanabilirdi - tek işlem fiyatı başkasının bilgisidir.
   const comps = (closedComps || []).filter(
     (c) => c.unitToday > 0 && (!c.gross || (c.gross >= gross * 0.6 && c.gross <= gross * 1.6)),
   );
   let closedBlend = null;
   let unit = listingUnit;
-  if (comps.length) {
+  if (comps.length >= CLOSED_BLEND_MIN) {
     const cu = percentile(
       comps.map((c) => c.unitToday).sort((a, b) => a - b),
       0.5,
