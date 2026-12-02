@@ -5,6 +5,7 @@ import { LocationFields, resolveOfficialPlace } from "./LocationFields";
 import {
   TKGM_PARSEL_SORGU_URL,
   geocodeArea,
+  googleStreetSearchUrl,
   isValidLocation,
   mapsUrl,
   parseCoordinates,
@@ -602,7 +603,7 @@ function PlaceSearch({ bias, district, city, onPick }) {
                   ? "Harita servisi yavaş yanıt veriyor, bekleyin - ya da Enter'a basın, diğer servisle arayalım."
                   : status === "error"
                     ? "Harita servisi yanıt vermedi - Enter'a basın, diğer servisle arayalım."
-                    : "Sonuç yok - ilçe adını da ekleyin ya da yakındaki okul/cami adını deneyin."}
+                    : "Sonuç yok - sokak bu haritada kayıtlı olmayabilir. İlçe adını ekleyin, yakındaki okul/cami adını deneyin ya da aşağıya koordinat yapıştırın."}
             </p>
           ) : (
             items.map((it, i) => (
@@ -781,9 +782,30 @@ function AddressSection({ s, setS, hasPropertyPhoto, notify, focus, top }) {
               />
             </Suspense>
           </MapErrorBoundary>
+          {!hasLoc && a.street && center?.streetMissing && (
+            <p style={{ fontSize: 12.5, color: "var(--text-warning)", margin: "6px 0 0" }}>
+              <i className="ti ti-alert-triangle" aria-hidden="true" /> {center.streetMissing} bu
+              haritada bulunamadı, harita mahallede bırakıldı.{" "}
+              <a
+                href={googleStreetSearchUrl({
+                  street: a.street,
+                  neighborhood: s.neighborhood,
+                  district: s.district,
+                  city: s.city,
+                })}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Google Haritalar&apos;da aç
+              </a>
+              , binaya sağ tıklayıp (telefonda basılı tutup) koordinatı kopyalayın ve aşağıdaki
+              &quot;Koordinat yapıştır&quot; kutusuna yapıştırın.
+            </p>
+          )}
           <p style={{ fontSize: 11.5, color: "var(--text-muted)", margin: "4px 0 0" }}>
-            Harita OpenStreetMap. Haritayı konumlamak için dış servise sokak, mahalle, ilçe, il ve
-            arama kutusuna yazdığınız gönderilir; bina ve daire numarası gönderilmez.
+            Harita OpenStreetMap; bazı sokakların adı bu haritada yazmayabilir. Haritayı konumlamak
+            için dış servise sokak, mahalle, ilçe, il ve arama kutusuna yazdığınız gönderilir; bina
+            ve daire numarası gönderilmez.
           </p>
         </div>
       )}

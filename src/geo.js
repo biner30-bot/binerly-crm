@@ -12,11 +12,29 @@ export const streetViewUrl = ({ lat, lng }) =>
 export const mapsUrl = ({ lat, lng }) =>
   `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
 
+// OSM'de adı girilmemiş sokak aranınca Nominatim en yakın başka sokağı dönüyor
+// (Gaziemir 537. Sokak -> 566. Sokak) ve harita sessizce yanlış yere gidiyordu.
+export function sameNumberedStreet(wanted, found) {
+  const no = (s) => String(s || "").match(/(\d+(?:\/\d+)*)\.?\s*Sokak/iu)?.[1];
+  const w = no(wanted);
+  return !w || w === no(found);
+}
+
+// Sadece sokak/mahalle - bina no gönderilmez (aşağıdaki kuralla aynı).
+export const googleStreetSearchUrl = ({ street, neighborhood, district, city }) => {
+  const bare = stripMahalleSuffix(neighborhood);
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+    [normalizeStreet(street), bare && `${bare} Mahallesi`, district, city]
+      .filter(Boolean)
+      .join(", "),
+  )}`;
+};
+
 // Bina ve daire numarası gönderilmez (adres + mal sahibi kişisel veri; bina
 // pin'le elle işaretlenir) - sokak adı tek başına kişiyi belirtmez.
 // Nominatim kullanım politikası: düşük hacim, sonuçlar önbelleğe alınır.
-async function nominatim(q) {
-  const cacheKey = `binerly.geo.${q.toLocaleLowerCase("tr")}`;
+async function nominatim(q, street) {
+  const cacheKey = `binerly.geo2.${q.toLocaleLowerCase("tr")}`;
   try {
     const cached = sessionStorage.getItem(cacheKey);
     if (cached) return JSON.parse(cached);
@@ -29,7 +47,10 @@ async function nominatim(q) {
     );
     if (!res.ok) return null;
     const [hit] = await res.json();
-    const out = hit ? { lat: Number(hit.lat), lng: Number(hit.lon) } : null;
+    const out =
+      hit && sameNumberedStreet(street, hit.name)
+        ? { lat: Number(hit.lat), lng: Number(hit.lon) }
+        : null;
     try {
       sessionStorage.setItem(cacheKey, JSON.stringify(out));
     } catch {
@@ -70,14 +91,14 @@ export async function geocodeArea({ street, neighborhood, district, city }) {
   const st = normalizeStreet(street);
   if (st) {
     const hit =
-      (await nominatim(join(st, mah, district, city))) ||
-      (district && (await nominatim(join(st, district, city))));
+      (await nominatim(join(st, mah, district, city), st)) ||
+      (district && (await nominatim(join(st, district, city), st)));
     if (hit) return { ...hit, zoom: 17 };
   }
   const hit =
     (mah && (await nominatim(join(mah, district, city)))) ||
     (district && (await nominatim(join(district, city))));
-  if (hit) return { ...hit, zoom: mah ? 15 : 13 };
+  if (hit) return { ...hit, zoom: mah ? 15 : 13, streetMissing: st || null };
   const cityHit = city && (await nominatim(join(city)));
   return cityHit ? { ...cityHit, zoom: 10 } : null;
 }
