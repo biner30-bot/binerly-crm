@@ -374,9 +374,9 @@ table{width:100%;border-collapse:collapse}
 .list td{padding:3px 6px;border-bottom:1px solid #f3f4f6;font-size:10.5px}
 .list tr.me td{background:#1d4ed8;color:#fff;font-weight:700}
 .num{text-align:right;white-space:nowrap}.up{color:#15803d}.down{color:#b91c1c}
-.metrics{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.metric{border:1px solid #e5e7eb;border-radius:6px;padding:6px 8px;display:flex;justify-content:space-between;gap:6px}
-.metric span:first-child{color:#4b5563}.metric span:last-child{font-weight:700;text-align:right}
+.metrics{display:flex;flex-wrap:wrap;gap:6px}
+.metric{flex:1 1 30%;border:1px solid #e5e7eb;border-radius:6px;padding:4px 8px;break-inside:avoid}
+.metric div:first-child{color:#4b5563;font-size:10.5px}.metric div:last-child{font-weight:700}
 .note{font-size:10px;color:#6b7280;margin-top:4px}
 .disc{margin-top:10px;padding:8px;border:1px solid #fecaca;background:#fef2f2;font-size:10px;border-radius:6px}
 .foot{position:absolute;left:15mm;right:15mm;bottom:9mm;display:flex;justify-content:space-between;font-size:10px;color:#6b7280;border-top:1px solid #e5e7eb;padding-top:5px}
@@ -433,7 +433,7 @@ ${footer(2)}
 
 <section class="page">
 <div class="band">Bölge piyasa göstergeleri - ${esc(r.neighborhood)}</div>
-<div class="metrics">${metrics.map(([k, v]) => `<div class="metric"><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join("")}</div>
+<div class="metrics">${metrics.map(([k, v]) => `<div class="metric"><div>${esc(k)}</div><div>${esc(v)}</div></div>`).join("")}</div>
 ${
   chart
     ? `<div class="band">${esc(r.city || subject.city || "Türkiye")} konut fiyat endeksi (TCMB)</div>${chart.svg}<p class="note">Son 6 ay: %${esc(chart.m6)}${chart.y1 ? ` · son 12 ay: %${esc(chart.y1)}` : ""} · son veri ${esc(fmtDate(chart.latest))} (${esc(chart.series)}). Endeks bölge geneli için fiyat değişimini gösterir; tek tek dairelerin fiyatı değildir.</p>`
@@ -450,7 +450,7 @@ ${footer(3)}
 ${
   page4
     ? `<section class="page">
-${marketBoxes.length ? `<div class="band">Piyasa nabzı - ${esc(r.neighborhood)}</div><div class="metrics">${marketBoxes.map(([k, v]) => `<div class="metric"><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join("")}</div>${direction ? `<p class="note">Piyasa yönü son iki ilan güncellemesinin karşılaştırmasından çıkarılır: ${esc(direction[1])}.</p>` : ""}` : ""}
+${marketBoxes.length ? `<div class="band">Piyasa nabzı - ${esc(r.neighborhood)}</div><div class="metrics">${marketBoxes.map(([k, v]) => `<div class="metric"><div>${esc(k)}</div><div>${esc(v)}</div></div>`).join("")}</div>${direction ? `<p class="note">Piyasa yönü son iki ilan güncellemesinin karşılaştırmasından çıkarılır: ${esc(direction[1])}.</p>` : ""}` : ""}
 ${speedRows.length ? `<div class="band">Fiyat seviyesine göre yayında kalma süresi</div><table class="list"><thead><tr><th>Fiyat seviyesi</th><th class="num">Emsal ilan</th><th class="num">Ortanca yayın süresi</th></tr></thead><tbody>${speedRows.map(([l, n, d]) => `<tr><td>${esc(l)}</td><td class="num">${n}</td><td class="num">${d} gün</td></tr>`).join("")}</tbody></table><p class="note">Seviyeler bu raporun hızlı satış ve üst fiyat değerlerinin ilan fiyatı karşılığına göre ayrılmıştır. Yüksek fiyatlı ilanların daha uzun süre yayında kalması, fiyatın satış süresine etkisini gösterir.</p>` : ""}
 ${waiting.length ? `<div class="band">Uzun süredir satılmayı bekleyen emsaller (90 gün ve üzeri)</div><table class="list">${listHead}<tbody>${waiting.map(listRow).join("")}</tbody></table>${waitingMedUnit ? `<p class="note">Bu ilanların ortanca m² fiyatı ${unit(waitingMedUnit)}; bu dairenin ilan seviyesindeki m² fiyatı ${unit(subjectAskingUnit)}.</p>` : ""}` : ""}
 ${fresh.length ? `<div class="band">Son 30 günde yayına giren emsaller</div><table class="list">${listHead}<tbody>${fresh.map(listRow).join("")}</tbody></table>` : ""}

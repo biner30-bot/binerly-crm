@@ -114,8 +114,10 @@ export function buildNeighborhoodReportHtml({
         ["Kiralık ilan", `${a.rent.count} ilan · ${fmtDate(a.rent.asOf)}`],
       ].filter(Boolean)
     : [];
+  // Değer başlığın altında: sağa yaslı ayrı sütundayken PDF'ten metin okuyan
+  // araçlar değeri başlığından koparıp sonraki bölüme yazıyordu.
   const metrics = (rows) =>
-    `<div class="metrics">${rows.map(([k, v]) => `<div class="metric"><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join("")}</div>`;
+    `<div class="metrics${[2, 4].includes(rows.length) ? " two" : ""}">${rows.map(([k, v]) => `<div class="metric"><div>${esc(k)}</div><div>${esc(v)}</div></div>`).join("")}</div>`;
   const tr = a.trend;
   const hist = tr && tr.points.length >= 2 ? trendSvg(tr.points) : "";
   const histChanges = hist
@@ -130,7 +132,9 @@ export function buildNeighborhoodReportHtml({
       ].filter(Boolean)
     : [];
   const page3 = pulse.length || rentRows.length || chart || hist || a.closed.count >= 3;
-  const totalPages = page3 ? 3 : 2;
+  // Hepsi doluyken tek sayfa A4'ü aşıyor, altbilgi numarasız bir sayfaya taşıyordu.
+  const page4 = !!(hist && chart && (rentRows.length || a.closed.count >= 3));
+  const totalPages = page4 ? 4 : page3 ? 3 : 2;
   const footer = (n) =>
     `<div class="foot"><span>${contact}${office ? ` · ${esc(office)}` : ""}</span><span>Sayfa ${n}/${totalPages}</span></div>`;
 
@@ -160,9 +164,10 @@ table{width:100%;border-collapse:collapse}
 .list td{padding:4px 6px;border-bottom:1px solid #f3f4f6;font-size:10.5px}
 .list tr.thin td{color:#9ca3af}
 .num{text-align:right;white-space:nowrap}.up{color:#15803d}.down{color:#b91c1c}
-.metrics{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.metric{border:1px solid #e5e7eb;border-radius:6px;padding:6px 8px;display:flex;justify-content:space-between;gap:6px}
-.metric span:first-child{color:#4b5563}.metric span:last-child{font-weight:700;text-align:right}
+.metrics{display:flex;flex-wrap:wrap;gap:6px}
+.metric{flex:1 1 30%;border:1px solid #e5e7eb;border-radius:6px;padding:4px 8px;break-inside:avoid}
+.metrics.two .metric{flex-basis:45%}
+.metric div:first-child{color:#4b5563;font-size:10.5px}.metric div:last-child{font-weight:700}
 .note{font-size:10px;color:#6b7280;margin-top:4px}
 .disc{margin-top:10px;padding:8px;border:1px solid #fecaca;background:#fef2f2;font-size:10px;border-radius:6px}
 .foot{position:absolute;left:15mm;right:15mm;bottom:9mm;display:flex;justify-content:space-between;font-size:10px;color:#6b7280;border-top:1px solid #e5e7eb;padding-top:5px}
@@ -201,6 +206,7 @@ ${
     ? `<section class="page">
 ${hist ? `<div class="band">Mahallenin fiyat geçmişi</div>${hist}${histChanges.length ? metrics(histChanges) : ""}<p class="note">Her nokta bir güncellemedeki ortanca ilan m² fiyatıdır (${tr.points.length} güncelleme). Mahalle ortancası ilanların oda dağılımı değişince de kayabilir; oda tipine göre değişim daha sağlamdır.</p>` : ""}
 ${pulse.length ? `<div class="band">Piyasa nabzı</div>${metrics(pulse)}${a.direction ? `<p class="note">Piyasa yönü son iki ilan güncellemesinin karşılaştırmasından çıkarılır: ${esc(a.direction.why)}.</p>` : ""}` : ""}
+${page4 ? `${footer(3)}</section><section class="page">` : ""}
 ${rentRows.length ? `<div class="band">Kira ve getiri</div>${metrics(rentRows)}<p class="note">Getiri, ortanca kiranın tahmini satış m² fiyatına oranıdır; aidat, vergi ve boş kalma süresi düşülmemiştir.</p>` : ""}
 ${
   a.closed.count >= 3
@@ -212,7 +218,7 @@ ${
 }
 ${chart ? `<div class="band">${esc(o.city || "Türkiye")} konut fiyat endeksi (TCMB)</div>${chart.svg}<p class="note">Son 6 ay: %${esc(String(chart.m6).replace(".", ","))}${chart.y1 ? ` · son 12 ay: %${esc(String(chart.y1).replace(".", ","))}` : ""}. Endeks il/bölge geneli içindir; mahalle fiyatı farklı hızda değişebilir.</p>` : ""}
 <div class="disc">${esc(disclaimer)}</div>
-${footer(3)}
+${footer(totalPages)}
 </section>`
     : ""
 }
