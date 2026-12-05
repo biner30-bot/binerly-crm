@@ -22,6 +22,7 @@ import {
   PROPERTY_TYPE_OPTIONS,
   ROOM_COUNT_OPTIONS,
 } from "./realEstate";
+import { LAND_PLAN_SHORT, isLandType, zoningClass } from "./landValue.js";
 import {
   AGE_BANDS,
   AVM_FACTOR_DEFAULTS,
@@ -152,6 +153,8 @@ function CompsPanel({ ageBasis, excludeIds, onToggle, onResetExcluded, fullListi
   const tone = { high: "success", mid: "warning", low: "danger" }[accuracyLevel(acc)] || "info";
   const maxW = Math.max(...ageBasis.comps.map((c) => c.weight));
   const excludedRows = fullListings.filter((l) => excludeIds.includes(l.id));
+  const land = !!ageBasis.land;
+  const what = land ? "arsada" : "dairede";
   return (
     <div className="val-comps">
       {acc && (
@@ -165,22 +168,25 @@ function CompsPanel({ ageBasis, excludeIds, onToggle, onResetExcluded, fullListi
               Ölçülen isabet:{" "}
               {tone === "success" ? "yüksek" : tone === "warning" ? "orta" : "düşük"}
             </b>{" "}
-            - bu mahallede benzer {acc.tested} dairede tahminlerin %80&apos;i ±%{pct1(acc.p80)},
+            - bu mahallede benzer {acc.tested} {what} tahminlerin %80&apos;i ±%{pct1(acc.p80)},
             yarısı ±%{pct1(acc.p50)} içinde kaldı.
             {tone !== "success" &&
-              " Aşağıdaki emsalleri ilanından kontrol edip benzemeyenleri (tadilatsız, bodrum, manzara farkı vb.) çıkarın - isabet yeniden ölçülür."}
+              (land
+                ? " Aşağıdaki emsalleri ilanından kontrol edip benzemeyenleri (yolu olmayan, hisseli, farklı plan vb.) çıkarın - isabet yeniden ölçülür."
+                : " Aşağıdaki emsalleri ilanından kontrol edip benzemeyenleri (tadilatsız, bodrum, manzara farkı vb.) çıkarın - isabet yeniden ölçülür.")}
           </span>
           <InfoTip text="Her benzer ilanın fiyatı, kendisi dışarıda bırakılıp aynı yöntemle tahmin edildi ve gerçek ilan fiyatıyla karşılaştırıldı. İlan fiyatlarına göre ölçülür; gerçek satış fiyatları ilanlardan daha az dağınık olduğu için gerçek isabet genelde bundan iyidir. ±%7 ve altı yüksek isabet sayılır." />
         </div>
       )}
       <div className="val-subhead" style={{ marginTop: 10 }}>
-        Baz alınan {ageBasis.comps.length} emsal (büyüklük, yaş ve oda sayısına en benzer)
+        Baz alınan {ageBasis.comps.length} emsal (
+        {land ? "imar durumu, plan ve büyüklüğe" : "büyüklük, yaş ve oda sayısına"} en benzer)
       </div>
       <div className="val-comps-table" role="table">
         <div className="val-comps-row is-head" role="row">
-          <span>Oda</span>
+          <span>{land ? "İmar" : "Oda"}</span>
           <span>m²</span>
-          <span>Yaş</span>
+          <span>{land ? "Plan" : "Yaş"}</span>
           <span>İlan fiyatı</span>
           <span>m² fiyatı</span>
           <span>Benzerlik</span>
@@ -188,9 +194,15 @@ function CompsPanel({ ageBasis, excludeIds, onToggle, onResetExcluded, fullListi
         </div>
         {ageBasis.comps.map((c) => (
           <div key={c.id} className="val-comps-row" role="row">
-            <span>{c.rooms || "-"}</span>
+            <span>{land ? c.zoning || "-" : c.rooms || "-"}</span>
             <span>{c.m2}</span>
-            <span>{c.ageBand ? c.ageBand.replace(" arası", "") : (c.age ?? "-")}</span>
+            <span>
+              {land
+                ? LAND_PLAN_SHORT[c.plan] || "-"
+                : c.ageBand
+                  ? c.ageBand.replace(" arası", "")
+                  : (c.age ?? "-")}
+            </span>
             <span>{formatTL(c.price)}</span>
             <span>
               <b>{fmtUnit(c.unit)}</b>
@@ -218,7 +230,7 @@ function CompsPanel({ ageBasis, excludeIds, onToggle, onResetExcluded, fullListi
           {excludedRows.map((l, i) => (
             <span key={l.id}>
               {i > 0 && " · "}
-              {l.rooms} {l.m2} m² {formatTL(l.price)}{" "}
+              {land ? l.zoning || "Arsa" : l.rooms} {l.m2} m² {formatTL(l.price)}{" "}
               <button type="button" style={{ fontSize: 11 }} onClick={() => onToggle(l.id)}>
                 geri al
               </button>
@@ -235,7 +247,12 @@ function CompsPanel({ ageBasis, excludeIds, onToggle, onResetExcluded, fullListi
           ilanlar genelde bakımsız ya da sorunlu, piyasanın altında fiyatlanmış evlerdir.
         </div>
       )}
-      {ageBasis.nearCount < RECOMMENDED_NEAR_AGE_LISTINGS && (
+      {land && ageBasis.unknownZoning > 0 && (
+        <p style={{ fontSize: 12, color: "var(--text-secondary)", margin: "6px 0 0" }}>
+          İmar durumu okunamayan {ageBasis.unknownZoning} ilan emsal alınmadı.
+        </p>
+      )}
+      {!land && ageBasis.nearCount < RECOMMENDED_NEAR_AGE_LISTINGS && (
         <p style={{ fontSize: 12, color: "var(--text-warning)", margin: "6px 0 0" }}>
           Dairenin yaşına yakın {ageBasis.nearCount} ilan var - {RECOMMENDED_NEAR_AGE_LISTINGS} ve
           üzeri daha doğru sonuç verir.
@@ -337,6 +354,13 @@ function subjectFrom(p) {
       credit_eligible: d.credit_eligible || "",
       corner: d.corner || "",
       garden: d.garden || "",
+      land_zoning: d.land_zoning || "",
+      land_plan: d.land_plan || "",
+      land_emsal: d.land_emsal ?? "",
+      land_share: d.land_share || "",
+      land_road: d.land_road || "",
+      land_utilities: d.land_utilities || "",
+      land_slope: d.land_slope || "",
       current_rent: d.current_rent ?? "",
     },
     address: {
@@ -981,6 +1005,8 @@ function SubjectForm({ s, setS, regionPrices = [], missing = new Set(), hideLoca
       </div>
     </div>
   );
+  const land = isLandType(s.propertyType);
+  const zClass = zoningClass(s.details.land_zoning);
   return (
     <>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
@@ -1008,64 +1034,104 @@ function SubjectForm({ s, setS, regionPrices = [], missing = new Set(), hideLoca
           </select>
         </div>
       </div>
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
-        {input("grossM2", "Brüt m²", "number")}
-        {input("netM2", "Net m²", "number")}
-        <div style={{ flex: "1 1 100px" }}>
-          <label style={labelStyle}>Oda</label>
-          <select value={s.roomCount} onChange={set("roomCount")} style={{ width: "100%" }}>
-            <option value="">Seçiniz</option>
-            {ROOM_COUNT_OPTIONS.map((o) => (
-              <option key={o}>{o}</option>
-            ))}
-          </select>
-        </div>
-        {input("buildingAge", "Bina yaşı", "number")}
-        {input("floor", "Bulunduğu kat")}
-        {input("totalFloors", "Kat sayısı", "number")}
-      </div>
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
-        {select("condition", "Durum", CONDITION_OPTIONS)}
-        {select("elevator", "Asansör", optionsFor("elevator"))}
-        {select("parking", "Otopark", optionsFor("parking"))}
-        {select("in_site", "Site içinde", optionsFor("in_site"))}
-        {select("heating", "Isıtma", optionsFor("heating"))}
-      </div>
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
-        {checks("facade", "Cephe", optionsFor("facade"))}
-        {checks("view", "Manzara", VIEW_OPTIONS)}
-        {select("corner", "Köşe konum", optionsFor("corner"), "0 1 120px")}
-        {GARDEN_PROPERTY_TYPES.includes(s.propertyType) &&
-          select("garden", "Bahçe büyüklüğü", optionsFor("garden"), "0 1 160px")}
-      </div>
-      <div className="val-subhead" style={{ margin: "10px 0 4px" }}>
-        Tapu ve kullanım durumu
-      </div>
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        {select("deed_status", "Tapu", optionsFor("deed_status"), "1 1 160px")}
-        {select("occupancy_permit", "İskan", optionsFor("occupancy_permit"), "1 1 100px")}
-        {select("credit_eligible", "Krediye uygun", optionsFor("credit_eligible"), "1 1 120px")}
-        {select("usage", "Kullanım", optionsFor("usage"), "1 1 120px")}
-        {s.details.usage === "Kiracılı" &&
-          select(
-            "eviction_commitment",
-            "Tahliye taahhüdü",
-            optionsFor("eviction_commitment"),
-            "1 1 140px",
-          )}
-        {s.details.usage === "Kiracılı" && (
-          <div style={{ flex: "1 1 140px" }}>
-            {lbl("current_rent", "Mevcut kira (TL/ay)")}
-            <input
-              type="number"
-              min="0"
-              value={s.details.current_rent ?? ""}
-              onChange={(e) => setD("current_rent", e.target.value)}
-              style={{ width: "100%" }}
-            />
+      {land ? (
+        <>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+            {input("grossM2", "Arsa m²", "number")}
+            {select("land_zoning", "İmar durumu", optionsFor("land_zoning"), "1 1 170px")}
+            {zClass === "tarim" &&
+              select("land_plan", "İmar planı", optionsFor("land_plan"), "2 1 240px")}
+            {zClass === "imarli" && (
+              <div style={{ flex: "0 1 110px" }}>
+                {lbl("land_emsal", "Emsal (KAKS)")}
+                <input
+                  value={s.details.land_emsal ?? ""}
+                  onChange={(e) => setD("land_emsal", e.target.value)}
+                  placeholder="ör. 1,50"
+                  style={{ width: "100%" }}
+                />
+              </div>
+            )}
           </div>
-        )}
-      </div>
+          {zClass === "tarim" && (
+            <p style={{ fontSize: 12, color: "var(--text-muted)", margin: "-2px 0 8px" }}>
+              Plan ölçeğinde payda küçüldükçe arazi imara yaklaşır (1/100.000 - 1/25.000 çevre
+              düzeni, 1/5000 nazım, 1/1000 uygulama). 1/1000 uygulama planına girmiş araziyi
+              &quot;imarlı&quot; seçin - imarlı arsalarla karşılaştırılır. Tarla, bağ-bahçe ve
+              zeytinlik Sahibinden&apos;de &quot;Arsa&quot; kategorisindedir.
+            </p>
+          )}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+            {select("land_share", "Tapu", optionsFor("land_share"))}
+            {select("land_road", "Yola cephe", optionsFor("land_road"), "0 1 110px")}
+            {select("land_utilities", "Elektrik / su", optionsFor("land_utilities"), "0 1 110px")}
+            {select("land_slope", "Eğim", optionsFor("land_slope"), "0 1 130px")}
+            {select("corner", "Köşe parsel", optionsFor("corner"), "0 1 110px")}
+            {checks("view", "Manzara", VIEW_OPTIONS)}
+          </div>
+        </>
+      ) : (
+        <>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+            {input("grossM2", "Brüt m²", "number")}
+            {input("netM2", "Net m²", "number")}
+            <div style={{ flex: "1 1 100px" }}>
+              <label style={labelStyle}>Oda</label>
+              <select value={s.roomCount} onChange={set("roomCount")} style={{ width: "100%" }}>
+                <option value="">Seçiniz</option>
+                {ROOM_COUNT_OPTIONS.map((o) => (
+                  <option key={o}>{o}</option>
+                ))}
+              </select>
+            </div>
+            {input("buildingAge", "Bina yaşı", "number")}
+            {input("floor", "Bulunduğu kat")}
+            {input("totalFloors", "Kat sayısı", "number")}
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+            {select("condition", "Durum", CONDITION_OPTIONS)}
+            {select("elevator", "Asansör", optionsFor("elevator"))}
+            {select("parking", "Otopark", optionsFor("parking"))}
+            {select("in_site", "Site içinde", optionsFor("in_site"))}
+            {select("heating", "Isıtma", optionsFor("heating"))}
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+            {checks("facade", "Cephe", optionsFor("facade"))}
+            {checks("view", "Manzara", VIEW_OPTIONS)}
+            {select("corner", "Köşe konum", optionsFor("corner"), "0 1 120px")}
+            {GARDEN_PROPERTY_TYPES.includes(s.propertyType) &&
+              select("garden", "Bahçe büyüklüğü", optionsFor("garden"), "0 1 160px")}
+          </div>
+          <div className="val-subhead" style={{ margin: "10px 0 4px" }}>
+            Tapu ve kullanım durumu
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {select("deed_status", "Tapu", optionsFor("deed_status"), "1 1 160px")}
+            {select("occupancy_permit", "İskan", optionsFor("occupancy_permit"), "1 1 100px")}
+            {select("credit_eligible", "Krediye uygun", optionsFor("credit_eligible"), "1 1 120px")}
+            {select("usage", "Kullanım", optionsFor("usage"), "1 1 120px")}
+            {s.details.usage === "Kiracılı" &&
+              select(
+                "eviction_commitment",
+                "Tahliye taahhüdü",
+                optionsFor("eviction_commitment"),
+                "1 1 140px",
+              )}
+            {s.details.usage === "Kiracılı" && (
+              <div style={{ flex: "1 1 140px" }}>
+                {lbl("current_rent", "Mevcut kira (TL/ay)")}
+                <input
+                  type="number"
+                  min="0"
+                  value={s.details.current_rent ?? ""}
+                  onChange={(e) => setD("current_rent", e.target.value)}
+                  style={{ width: "100%" }}
+                />
+              </div>
+            )}
+          </div>
+        </>
+      )}
     </>
   );
 }
@@ -1401,27 +1467,47 @@ export function RegionPaste({
       />
       <details style={{ fontSize: 12.5, marginBottom: 6, color: "var(--text-secondary)" }}>
         <summary style={{ cursor: "pointer" }}>En isabetli sonuç için nasıl yapıştırılır?</summary>
-        <ol style={{ margin: "6px 0 0", paddingLeft: 18, lineHeight: 1.6 }}>
-          <li>Sahibinden'de Emlak &gt; Konut &gt; Satılık (veya Kiralık) &gt; Daire'ye girin.</li>
-          <li>Adres'ten il, ilçe ve sadece TEK bir mahalle seçin.</li>
-          <li>
-            Soldaki Bina Yaşı'ndan tek bir aralık seçin - önce dairenizin aralığı
-            {bandForAge(subject.buildingAge) ? ` ("${bandForAge(subject.buildingAge).label}")` : ""}
-            . Oda sayısı, m², fiyat, kat gibi başka filtre SEÇMEYİN; bölge fiyatı mahallenin
-            tamamını temsil etmeli.
-          </li>
-          <li>Liste görünümünde "sayfa başına 50" seçin.</li>
-          <li>
-            Sayfada Ctrl+A, Ctrl+C; buraya Ctrl+V. Birden fazla sayfa varsa her birini ayrı
-            yapıştırın. Filtresiz aramanın bütün sayfaları aynı gün yapıştırılırsa yayından kalkan
-            ilanlar da tespit edilir.
-          </li>
-          <li>
-            Diğer yaş aralıklarını da (0-5, 6-10, 11-20, 21-30, 31+) aynı şekilde ekleyin - 14 gün
-            içindeki yapıştırmalar birleşir; yaşı bilinen 12+ ilanla yaşın etkisi bu mahalleden
-            ölçülür.
-          </li>
-        </ol>
+        {isLandType(subject.propertyType) ? (
+          <ol style={{ margin: "6px 0 0", paddingLeft: 18, lineHeight: 1.6 }}>
+            <li>
+              Sahibinden'de Emlak &gt; Arsa &gt; Satılık'a girin (tarla ve bağ-bahçe de buradadır).
+            </li>
+            <li>Adres'ten il, ilçe ve sadece TEK bir mahalle / köy seçin.</li>
+            <li>
+              İmar durumu ilan başlığından okunamıyorsa soldaki İmar Durumu'ndan arsanızın türünü
+              seçin (ör. Tarla veya Konut). m², fiyat gibi başka filtre SEÇMEYİN.
+            </li>
+            <li>Liste görünümünde "sayfa başına 50" seçin; Ctrl+A, Ctrl+C, buraya Ctrl+V.</li>
+            <li>
+              Plan ölçeği (1/5000 nazım vb.) ilan başlığında yazıyorsa otomatik okunur; yazmayan
+              tarla plan dışı, imarlı arsa uygulama planında sayılır.
+            </li>
+          </ol>
+        ) : (
+          <ol style={{ margin: "6px 0 0", paddingLeft: 18, lineHeight: 1.6 }}>
+            <li>Sahibinden'de Emlak &gt; Konut &gt; Satılık (veya Kiralık) &gt; Daire'ye girin.</li>
+            <li>Adres'ten il, ilçe ve sadece TEK bir mahalle seçin.</li>
+            <li>
+              Soldaki Bina Yaşı'ndan tek bir aralık seçin - önce dairenizin aralığı
+              {bandForAge(subject.buildingAge)
+                ? ` ("${bandForAge(subject.buildingAge).label}")`
+                : ""}
+              . Oda sayısı, m², fiyat, kat gibi başka filtre SEÇMEYİN; bölge fiyatı mahallenin
+              tamamını temsil etmeli.
+            </li>
+            <li>Liste görünümünde "sayfa başına 50" seçin.</li>
+            <li>
+              Sayfada Ctrl+A, Ctrl+C; buraya Ctrl+V. Birden fazla sayfa varsa her birini ayrı
+              yapıştırın. Filtresiz aramanın bütün sayfaları aynı gün yapıştırılırsa yayından kalkan
+              ilanlar da tespit edilir.
+            </li>
+            <li>
+              Diğer yaş aralıklarını da (0-5, 6-10, 11-20, 21-30, 31+) aynı şekilde ekleyin - 14 gün
+              içindeki yapıştırmalar birleşir; yaşı bilinen 12+ ilanla yaşın etkisi bu mahalleden
+              ölçülür.
+            </li>
+          </ol>
+        )}
       </details>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         <button
@@ -2419,18 +2505,20 @@ export function AutoValuation({
   const ageBasis = result.ageBasis;
   const reportBlock = result.error
     ? null
-    : ageBasis?.subjectAge == null
-      ? "Bina yaşını girin - yaş fiyatı en çok belirleyen bilgi."
-      : !ageBasis.enough
-        ? `Dairenin yaşına (${ageBasis.subjectAge}) yakın en az ${MIN_NEAR_AGE_LISTINGS} emsal ilan gerekli (${RECOMMENDED_NEAR_AGE_LISTINGS} ve üzeri daha doğru sonuç verir), şu an ${ageBasis.nearCount} var. Sahibinden'de Bina Yaşı ${AGE_BANDS.filter(
-            (b) =>
-              b.label !== "0 (Yapım Aşamasında)" &&
-              ageBasis.subjectAge >= b.lo - NEAR_AGE_YEARS &&
-              ageBasis.subjectAge <= b.hi + NEAR_AGE_YEARS,
-          )
-            .map((b) => `"${b.label}"`)
-            .join(" / ")} filtresiyle arayıp yapıştırın.`
-        : null;
+    : ageBasis?.land
+      ? null
+      : ageBasis?.subjectAge == null
+        ? "Bina yaşını girin - yaş fiyatı en çok belirleyen bilgi."
+        : !ageBasis.enough
+          ? `Dairenin yaşına (${ageBasis.subjectAge}) yakın en az ${MIN_NEAR_AGE_LISTINGS} emsal ilan gerekli (${RECOMMENDED_NEAR_AGE_LISTINGS} ve üzeri daha doğru sonuç verir), şu an ${ageBasis.nearCount} var. Sahibinden'de Bina Yaşı ${AGE_BANDS.filter(
+              (b) =>
+                b.label !== "0 (Yapım Aşamasında)" &&
+                ageBasis.subjectAge >= b.lo - NEAR_AGE_YEARS &&
+                ageBasis.subjectAge <= b.hi + NEAR_AGE_YEARS,
+            )
+              .map((b) => `"${b.label}"`)
+              .join(" / ")} filtresiyle arayıp yapıştırın.`
+          : null;
 
   return (
     <div data-unsaved-work={dirty ? "" : undefined}>
@@ -2497,7 +2585,11 @@ export function AutoValuation({
         }
       />
       <div style={box}>
-        <SectionHead num={2} icon="ti-building" title="Daire" />
+        <SectionHead
+          num={2}
+          icon={isLandType(s.propertyType) ? "ti-map-2" : "ti-building"}
+          title={isLandType(s.propertyType) ? "Arsa" : "Daire"}
+        />
         <SubjectForm
           s={s}
           setS={setS}
@@ -2737,7 +2829,7 @@ export function AutoValuation({
                 </div>
               </div>
             )}
-            {saleRegion.source !== "elle" && (
+            {saleRegion.source !== "elle" && !isLandType(s.propertyType) && (
               <div className="val-block">
                 <div className="val-subhead">
                   <i className="ti ti-chart-bar" aria-hidden="true" /> Bina yaşı dağılımı ·{" "}

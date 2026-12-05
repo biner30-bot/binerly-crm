@@ -2,6 +2,7 @@
 // değiştirmez (aralık genişletme hariç); danışmana neyin eksik/şüpheli
 // olduğunu ve fiyata en çok ne kadar etki edebileceğini söyler.
 import { AGE_BANDS, AVM_FACTOR_DEFAULTS, ageStats } from "./priceEstimate";
+import { isLandType, zoningClass } from "./landValue.js";
 
 const num = (v) => (v === "" || v == null || Number.isNaN(Number(v)) ? null : Number(v));
 const asList = (v) => (Array.isArray(v) ? v : v ? String(v).split(/,\s*/) : []);
@@ -90,6 +91,7 @@ export function pasteChecks({
       .toLocaleLowerCase("tr")
       .replace(/\s*(mah\.?|mahallesi|mh\.?)$/, "");
   const out = [];
+  const land = isLandType(subject?.propertyType);
   const seg = selectedFilterSegment(raw);
   const other = BIASING_FILTERS.filter((f) => seg.includes(f));
   if (other.length)
@@ -132,7 +134,12 @@ export function pasteChecks({
       tone: "info",
       text: "Bu sayfadaki ilanların hepsi zaten kayıtlı - yeni ilan eklenmedi. Farklı bir yaş aralığını veya sonraki sayfayı yapıştırın.",
     });
-  if (!multiPage && !ageBandLabel && !seg.includes("Bina Yaşı")) {
+  if (land && parsed.listings.length && parsed.listings.every((l) => !l.zoning))
+    out.push({
+      tone: "warning",
+      text: `Bu sayfadaki ilanların imar durumu okunamadı. Sahibinden'de soldaki "İmar Durumu" filtresinden arsanızın türünü (ör. Tarla veya Konut) seçip tekrar yapıştırın.`,
+    });
+  if (!land && !multiPage && !ageBandLabel && !seg.includes("Bina Yaşı")) {
     const band = bandForAge(subject?.buildingAge);
     out.push({
       tone: "info",
@@ -151,8 +158,59 @@ const ageSwing = (f) => {
 
 // Dairede eksik bilgi + tutarsızlık kontrolleri. "impact" en kötü durumda
 // fiyatın ne kadar oynayabileceği (yüzde puan).
+function landChecks({ subject, f }) {
+  const d = subject.details || {};
+  const missing = [];
+  const warnings = [];
+  const cls = zoningClass(d.land_zoning);
+  if (!num(subject.grossM2)) missing.push({ key: "grossM2", label: "Arsa m²", impact: null });
+  if (!d.land_zoning)
+    missing.push({ key: "land_zoning", label: "İmar durumu", impact: null, note: "zorunlu" });
+  if (cls === "tarim" && !d.land_plan)
+    missing.push({
+      key: "land_plan",
+      label: "İmar planı",
+      impact: Number(f.landPlanNazim),
+      note: "plan dışı kabul edildi",
+    });
+  if (cls === "imarli" && !num(String(d.land_emsal || "").replace(",", ".")))
+    missing.push({ key: "land_emsal", label: "Emsal (KAKS)", impact: null });
+  if (!d.land_share)
+    missing.push({
+      key: "land_share",
+      label: "Tapu (müstakil / hisseli)",
+      impact: Math.abs(f.landShared),
+      note: "müstakil kabul edildi",
+    });
+  if (!d.land_road)
+    missing.push({
+      key: "land_road",
+      label: "Yola cephe",
+      impact: Math.abs(f.landNoRoad),
+      note: "var kabul edildi",
+    });
+  if (!d.land_utilities)
+    missing.push({
+      key: "land_utilities",
+      label: "Elektrik / su",
+      impact: Math.abs(f.landNoUtilities),
+    });
+  if (!d.land_slope)
+    missing.push({ key: "land_slope", label: "Eğim", impact: Math.abs(f.landSteep) });
+  const critical = missing.filter((m) => ["land_plan", "land_share", "land_road"].includes(m.key));
+  return {
+    missing,
+    warnings,
+    filled: 8 - missing.length,
+    total: 8,
+    maxImpact: missing.reduce((s, m) => s + (m.impact || 0), 0),
+    extraSpread: Math.min(0.04, critical.length * 0.015),
+  };
+}
+
 export function subjectChecks({ subject, region, result, property, factors }) {
   const f = { ...AVM_FACTOR_DEFAULTS, ...(factors || {}) };
+  if (isLandType(subject.propertyType)) return landChecks({ subject, f });
   const d = subject.details || {};
   const missing = [];
   const warnings = [];

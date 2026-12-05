@@ -25,6 +25,8 @@ export const ROOM_COUNT_OPTIONS = [
   "6+ üzeri",
 ];
 
+import { LAND_DETAIL_OPTIONS, PLAN_OPTIONS, ZONING_OPTIONS } from "./landValue.js";
+
 export const GARDEN_PROPERTY_TYPES = ["Müstakil Ev", "Villa"];
 
 export const PROPERTY_TYPE_OPTIONS = [
@@ -163,6 +165,56 @@ export const PROPERTY_DETAIL_FIELDS = [
     type: "select",
     options: ["Yok / çok küçük", "Normal", "Büyük"],
     types: GARDEN_PROPERTY_TYPES,
+  },
+  // Arsa / tarla: piyasa analizi (landValue.js) bu alanlarla emsal seçer.
+  {
+    group: "bina",
+    key: "land_zoning",
+    label: "İmar durumu",
+    type: "select",
+    options: ZONING_OPTIONS,
+    types: ["Arsa"],
+  },
+  {
+    group: "bina",
+    key: "land_plan",
+    label: "İmar planı (tarım arazisi)",
+    type: "select",
+    options: PLAN_OPTIONS.map((o) => o.label),
+    types: ["Arsa"],
+  },
+  { group: "bina", key: "land_emsal", label: "Emsal (KAKS)", type: "text", types: ["Arsa"] },
+  {
+    group: "bina",
+    key: "land_share",
+    label: "Tapu",
+    type: "select",
+    options: LAND_DETAIL_OPTIONS.land_share,
+    types: ["Arsa"],
+  },
+  {
+    group: "bina",
+    key: "land_road",
+    label: "Yola cephe",
+    type: "select",
+    options: LAND_DETAIL_OPTIONS.land_road,
+    types: ["Arsa"],
+  },
+  {
+    group: "bina",
+    key: "land_utilities",
+    label: "Elektrik / su",
+    type: "select",
+    options: LAND_DETAIL_OPTIONS.land_utilities,
+    types: ["Arsa"],
+  },
+  {
+    group: "bina",
+    key: "land_slope",
+    label: "Eğim",
+    type: "select",
+    options: LAND_DETAIL_OPTIONS.land_slope,
+    types: ["Arsa"],
   },
   {
     group: "bina",

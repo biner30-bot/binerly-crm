@@ -7,6 +7,21 @@
 // Oranlar veriden ÖĞRENİLMİŞ değil, sektörde yaygın kabul görmüş varsayımlar -
 // her biri ayarlanabilir ve raporda tek tek yazılır.
 
+import {
+  LAND_FACTOR_DEFAULTS,
+  LAND_FACTOR_LABELS,
+  classifyLandTitle,
+  isLandType,
+  landAdjustments,
+  landDistance,
+  landSubjectKey,
+  listingPlanRank,
+  planLabel,
+  planPremium,
+  zoningClass,
+  zoningFromFilter,
+} from "./landValue.js";
+
 const MONTHS_TR = [
   "Ocak",
   "Şubat",
@@ -80,6 +95,10 @@ export function parseSearchResults(raw) {
   }
   out.ageBand = detectAgeBand(text);
   out.filterText = (text.match(/Seçtiklerimi Gizle([\s\S]*?)Tümünü Temizle/) || [])[1] || "";
+  // Arsa listesinde oda sütunu yok: m² satırı tek başına (yanında m² fiyatı gibi
+  // başka sayılar olabilir) okunur, imar bilgisi başlık ve filtreden çıkarılır.
+  const land = isLandType(out.propertyType);
+  const pageZoning = land ? zoningFromFilter(out.filterText) : null;
   const total = text.match(/(\d[\d.]*)\s*ilan\s*bulundu/);
   if (total) out.totalCount = toNumber(total[1]);
   const pages = text.match(/Toplam (\d+) sayfa içerisinde (\d+)\. sayfa/);
@@ -88,8 +107,14 @@ export function parseSearchResults(raw) {
   let cur = null;
   const flush = () => {
     if (!cur) return;
-    if (cur.m2 && cur.price) out.listings.push(cur);
-    else out.skipped += 1;
+    if (cur.m2 && cur.price) {
+      if (land) {
+        // Yanında başka sayı (m² fiyatı) varsa ilk sütun alandır - aradaki çarpım
+        // iki sırada da fiyatı verdiği için sıradan başka ayırt edilemez.
+        const { nums: _nums, column, ...rest } = cur;
+        out.listings.push({ ...rest, ...classifyLandTitle(rest.title, pageZoning, column) });
+      } else out.listings.push(cur);
+    } else out.skipped += 1;
     cur = null;
   };
   for (let i = 0; i < lines.length; i++) {
@@ -107,7 +132,19 @@ export function parseSearchResults(raw) {
       cur.store = storeFromSecondLine(line, cur.title);
       continue;
     }
-    if (!cur.m2) {
+    if (land && !cur.m2) {
+      const nums = line.match(/^(\d{1,3}(?:\.\d{3})+|\d{2,7})((?:\s+[\d.,]+)*)$/);
+      if (nums) {
+        cur.m2 = toNumber(nums[1]);
+        cur.nums = [cur.m2, ...nums[2].trim().split(/\s+/).filter(Boolean).map(toNumber)];
+        continue;
+      }
+    }
+    if (land && cur.m2 && !cur.price && zoningFromLabelSafe(line)) {
+      cur.column = line;
+      continue;
+    }
+    if (!land && !cur.m2) {
       const cols = line.split(/\s+/);
       if (
         cols.length >= 2 &&
@@ -153,6 +190,9 @@ export function parseSearchResults(raw) {
   flush();
   return out;
 }
+
+const zoningFromLabelSafe = (line) =>
+  /^(Konut|Ticari|Tarla|Zeytinlik|Villa|Sanayi|Turizm|Bağ)/.test(line) && line.length < 30;
 
 function percentile(sorted, p) {
   if (sorted.length === 0) return 0;
@@ -615,6 +655,7 @@ export const AVM_FACTOR_DEFAULTS = {
   gardenNone: -4,
   gardenLarge: 8,
   rentDiscountPercent: 3,
+  ...LAND_FACTOR_DEFAULTS,
 };
 
 export const AVM_FACTOR_LABELS = {
@@ -655,6 +696,7 @@ export const AVM_FACTOR_LABELS = {
   gardenNone: "Müstakil/villa: bahçe yok / çok küçük",
   gardenLarge: "Müstakil/villa: büyük bahçe",
   rentDiscountPercent: "Kira ilanı pazarlık payı (%)",
+  ...LAND_FACTOR_LABELS,
 };
 
 export const CONDITION_OPTIONS = [
@@ -844,6 +886,17 @@ export function estimateValue({
   if (bargainCount)
     saleRegion = { ...saleRegion, listings: saleRegion.listings.filter((l) => !l.bargain) };
   const s = { ...subject, grossM2: Math.round(gross) };
+  if (isLandType(subject.propertyType))
+    return estimateLandValue({
+      s,
+      gross,
+      saleRegion,
+      f,
+      closedComps,
+      excluded,
+      bargainCount,
+      extraSpread,
+    });
   // Dairenin yaşına yakın yeterli emsal varsa baz fiyat sadece onlardan
   // hesaplanır; yaş düzeltmesi yalnızca kalan küçük farkı kapatır.
   const near = nearAgeListings(saleRegion.listings, subject.buildingAge);
@@ -1040,6 +1093,218 @@ export function estimateValue({
   return result;
 }
 
+// Arsa/tarla: bina yaşı yok, TCMB konut endeksi araziyi temsil etmez. Baz,
+// imar türü, plan sırası, büyüklük ve hisseye göre en benzer emsallerin
+// ağırlıklı ortancası; farklı imar türü (tarla - imarlı) yeterli emsal varsa hiç
+// katılmaz.
+function nearestLand(listings, key, k = NEAREST_K) {
+  return (listings || [])
+    .filter((l) => l.m2 >= 20 && l.price > 0)
+    .map((l) => {
+      const d = landDistance(l, key);
+      return { listing: l, distance: d, weight: 1 / (0.3 + d) };
+    })
+    .sort((a, b) => a.distance - b.distance)
+    .slice(0, k);
+}
+
+function landAccuracy(pool, key, n = 12) {
+  const tests = nearestLand(pool, key, n);
+  if (tests.length < MIN_NEAR_AGE_LISTINGS) return null;
+  const errs = tests
+    .map(({ listing: t }) => {
+      const comps = nearestLand(
+        pool.filter((l) => l.id !== t.id),
+        { m2: t.m2, zoning: t.zoning, planRank: listingPlanRank(t), shared: !!t.shared },
+      );
+      if (comps.length < MIN_NEAR_AGE_LISTINGS) return null;
+      const pred = weightedMedian(
+        comps.map((c) => c.listing.price / c.listing.m2),
+        comps.map((c) => c.weight),
+      );
+      return Math.abs(pred / (t.price / t.m2) - 1);
+    })
+    .filter((e) => e != null)
+    .sort((a, b) => a - b);
+  if (errs.length < MIN_NEAR_AGE_LISTINGS) return null;
+  return {
+    tested: errs.length,
+    p50: percentile(errs, 0.5),
+    p80: percentile(errs, 0.8),
+    within7: errs.filter((e) => e <= 0.07).length / errs.length,
+  };
+}
+
+function estimateLandValue({
+  s,
+  gross,
+  saleRegion,
+  f,
+  closedComps,
+  excluded,
+  bargainCount,
+  extraSpread,
+}) {
+  const key = landSubjectKey(s);
+  const sc = zoningClass(key.zoning);
+  const all = (saleRegion.listings || []).filter(
+    (l) => l.m2 >= 20 && l.price > 0 && !excluded.has(l.id),
+  );
+  const sameClass = sc ? all.filter((l) => zoningClass(l.zoning) === sc) : [];
+  const notOther = sc
+    ? all.filter((l) => !zoningClass(l.zoning) || zoningClass(l.zoning) === sc)
+    : all;
+  const pool = sameClass.length >= MIN_NEAR_AGE_LISTINGS ? sameClass : notOther;
+  const knn = pool.length >= MIN_NEAR_AGE_LISTINGS ? nearestLand(pool, key) : [];
+  if (!sc)
+    return {
+      error:
+        "Arsanın imar durumunu seçin (konut imarlı, tarla, zeytinlik...) - tarla ile imarlı arsa birbirine emsal olamaz.",
+    };
+  if (knn.length < MIN_NEAR_AGE_LISTINGS)
+    return {
+      error: `Bu mahallede ${sc === "imarli" ? "imarlı arsa" : "tarım arazisi (tarla, bağ-bahçe, zeytinlik)"} türünde en az ${MIN_NEAR_AGE_LISTINGS} emsal ilan gerekli, şu an ${pool.length} var. Sahibinden'de İmar Durumu filtresiyle (${sc === "imarli" ? "Konut, Ticari..." : "Tarla, Zeytinlik, Bağ & Bahçe"}) arayıp sayfayı yapıştırın.`,
+    };
+  const enough = true;
+  const basis = knn.map((c) => c.listing);
+  const units = basis.map((l) => l.price / l.m2).sort((a, b) => a - b);
+  const weights = knn.map((c) => c.weight);
+  const medianM2 = Math.round(
+    weightedMedian(
+      knn.map((c) => c.listing.price / c.listing.m2),
+      weights,
+    ),
+  );
+  // Tarım arazisi: her emsal arsanın plan durumuna çevrilip ortanca yeniden alınır.
+  let planAdj = null;
+  if (sc === "tarim" && key.planRank != null) {
+    const target = 1 + planPremium(key.planRank, f) / 100;
+    const norm = weightedMedian(
+      knn.map(
+        (c) =>
+          ((c.listing.price / c.listing.m2) * target) /
+          (1 + planPremium(listingPlanRank(c.listing) ?? 0, f) / 100),
+      ),
+      weights,
+    );
+    const pct = (norm / medianM2 - 1) * 100;
+    const differing = knn.filter((c) => (listingPlanRank(c.listing) ?? 0) !== key.planRank).length;
+    if (Math.abs(pct) >= 0.5)
+      planAdj = {
+        label: `İmar planı: ${planLabel(key.planRank).toLocaleLowerCase("tr")} (planı farklı ${differing} emsal tek tek düzeltildi)`,
+        percent: Math.round(pct * 10) / 10,
+      };
+  }
+  const region = {
+    ...saleRegion,
+    medianM2,
+    q1M2: units.length ? Math.round(percentile(units, 0.25)) : saleRegion.q1M2,
+    q3M2: units.length ? Math.round(percentile(units, 0.75)) : saleRegion.q3M2,
+    medianArea: basis.length
+      ? Math.round(
+          percentile(
+            basis.map((l) => l.m2).sort((a, b) => a - b),
+            0.5,
+          ),
+        )
+      : saleRegion.medianArea,
+    listingCount: basis.length || saleRegion.listingCount,
+    listings: basis.length ? basis : saleRegion.listings,
+    nearAge: true,
+  };
+  const askingUnit = medianM2;
+  const discount = Number(f.landAskingDiscountPercent ?? 12);
+  const saleUnit = askingUnit * (1 - discount / 100);
+  const adjustments = [...(planAdj ? [planAdj] : []), ...landAdjustments(s, knn, f)];
+  const totalPercent = Math.max(
+    -50,
+    Math.min(
+      50,
+      adjustments.reduce((t, a) => t + a.percent, 0),
+    ),
+  );
+  const listingUnit = saleUnit * (1 + totalPercent / 100);
+  const comps = (closedComps || []).filter(
+    (c) => c.unitToday > 0 && (!c.gross || (c.gross >= gross * 0.5 && c.gross <= gross * 2)),
+  );
+  let unit = listingUnit;
+  let closedBlend = null;
+  if (comps.length >= CLOSED_BLEND_MIN) {
+    const cu = percentile(
+      comps.map((c) => c.unitToday).sort((a, b) => a - b),
+      0.5,
+    );
+    const w = Math.min(CLOSED_BLEND_MAX, comps.length / (comps.length + 3));
+    unit = listingUnit * (1 - w) + cu * w;
+    closedBlend = { count: comps.length, unit: cu, weight: w, listingUnit };
+  }
+  const mid = roundTo(unit * gross, 10000);
+  const dispersion =
+    region.q1M2 && region.q3M2 ? (region.q3M2 - region.q1M2) / region.medianM2 : 0.25;
+  const spread =
+    Math.max(0.06, Math.min(0.15, dispersion * 0.35)) +
+    (basis.length < 8 ? 0.03 : 0) +
+    (extraSpread || 0);
+  const accuracy = enough ? landAccuracy(pool, key) : null;
+  const result = {
+    land: true,
+    gross,
+    grossEstimated: false,
+    region,
+    index: { factor: 1, series: null, land: true },
+    askingUnit,
+    saleUnit,
+    unit,
+    adjustments,
+    totalPercent,
+    listingUnit,
+    closedBlend,
+    spread,
+    extraSpread,
+    ageBasis: {
+      land: true,
+      zoningMissing: !sc,
+      subjectAge: null,
+      nearCount: sameClass.length,
+      poolCount: pool.length,
+      mixedZoning: sameClass.length < MIN_NEAR_AGE_LISTINGS,
+      unknownZoning: all.filter((l) => !l.zoning).length,
+      nearest: knn.length > 0,
+      comps: knn.map((c) => ({
+        ...c.listing,
+        unit: c.listing.price / c.listing.m2,
+        weight: c.weight,
+      })),
+      excludedCount: excluded.size,
+      bargainCount,
+      accuracy,
+      basisCount: basis.length,
+      enough,
+      bands: [],
+    },
+    fullRegion: saleRegion,
+    lowConfidence: basis.length < 8,
+    value: {
+      low: roundTo(mid * (1 - spread), 10000),
+      mid,
+      high: roundTo(mid * (1 + spread), 10000),
+    },
+    factors: { ...f, askingDiscountPercent: discount },
+  };
+  if (accuracy && accuracy.p80 > spread) {
+    const u = Math.min(UNCERTAINTY_MAX, accuracy.p80);
+    result.uncertainty = {
+      low: roundTo(mid * (1 - u), 10000),
+      high: roundTo(mid * (1 + u), 10000),
+      p80: accuracy.p80,
+      p50: accuracy.p50,
+      tested: accuracy.tested,
+      level: accuracyLevel(accuracy),
+    };
+  }
+  return result;
+}
+
 // Ofisin kendi kapanan işlemleri (portföyde "Satıldı/Kiralandı" + gerçekleşen
 // fiyat). İlan fiyatı değil gerçek bedel olduğu için bölge verisinden değerli;
 // her biri kapanış ayından bugüne TCMB endeksiyle taşınır.
@@ -1175,7 +1440,7 @@ export function parseSearchPages(raw) {
 // Mahallenin tamamını kapsayan (yaş/oda/fiyat... filtresiz) aramada Sahibinden'in
 // yazdığı toplam ilan sayısı; filtreli aramada "listede yok" kalktı demek değildir.
 const COMPLETENESS_BLOCKING_FILTERS =
-  /(Bina Yaşı|Oda Sayısı|Fiyat|m² \(|Bulunduğu Kat|Kat Sayısı|Isıtma|Site İçerisinde|Kimden)/;
+  /(Bina Yaşı|Oda Sayısı|Fiyat|m² \(|Bulunduğu Kat|Kat Sayısı|Isıtma|Site İçerisinde|Kimden|İmar Durumu)/;
 export function unfilteredSearchTotal(parsed) {
   const totals = (parsed?.pages || [parsed || {}])
     .filter(

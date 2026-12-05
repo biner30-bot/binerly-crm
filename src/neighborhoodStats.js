@@ -10,6 +10,7 @@ import {
   REGION_STALE_DAYS,
   regionAgeDays,
 } from "./priceEstimate";
+import { isLandType } from "./landValue.js";
 
 // Aynı mahallenin ayrı kayıtları (farklı danışman ya da eski güncelleme)
 // birleştirilirken en yeni kayıttan bu kadar gün eski olanlar alınmaz - o
@@ -65,7 +66,8 @@ export function preselectNeighborhood(region) {
 export function neighborhoodOptions(regions) {
   const map = new Map();
   for (const r of regions || []) {
-    if (!r.neighborhood) continue;
+    // Mahalle analizi konut göstergeleri (kira getirisi, bina yaşı) üzerine kurulu.
+    if (!r.neighborhood || isLandType(r.propertyType)) continue;
     const key = neighborhoodKey(r);
     const o = map.get(key) || {
       key,

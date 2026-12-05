@@ -7,6 +7,7 @@ import { formatTL } from "./shared";
 import { isValidLocation, mapsUrl, streetViewUrl } from "./geo";
 import { ageStats, kfeSeriesForCity } from "./priceEstimate";
 import { officeNameWithoutAgent } from "./realEstate";
+import { LAND_PLAN_SHORT, PLAN_OPTIONS, zoningClass } from "./landValue.js";
 
 const esc = (s) =>
   String(s ?? "")
@@ -69,7 +70,33 @@ export function kfeChart(marketIndex, city) {
   };
 }
 
+function landFeatureRows(subject, result) {
+  const d = subject.details || {};
+  const cls = zoningClass(d.land_zoning);
+  const plan =
+    cls === "imarli"
+      ? "1/1000 uygulama imar planında"
+      : cls === "tarim"
+        ? PLAN_OPTIONS.find((o) => o.label === d.land_plan || o.value === d.land_plan)?.label ||
+          "Plan dışı (tarım alanı)"
+        : "";
+  return [
+    ["Emlak tipi", subject.propertyType],
+    ["Arsa alanı", result.gross ? `${Math.round(result.gross)} m²` : ""],
+    ["İmar durumu", d.land_zoning],
+    ["İmar planı", plan],
+    ["Emsal (KAKS)", cls === "imarli" ? d.land_emsal : ""],
+    ["Tapu", d.land_share],
+    ["Yola cephe", d.land_road],
+    ["Elektrik / su", d.land_utilities],
+    ["Eğim", d.land_slope],
+    ["Köşe parsel", d.corner],
+    ["Manzara", (d.view || []).join(", ")],
+  ].filter(([, v]) => v !== "" && v != null);
+}
+
 function featureRows(subject, result, property) {
+  if (result.land) return landFeatureRows(subject, result);
   const d = subject.details || {};
   const rows = [
     ["Emlak tipi", subject.propertyType],
@@ -121,6 +148,13 @@ export function buildValuationReportHtml({
     subject.address?.parcelNo || property?.parcelNo,
   ].filter(Boolean);
   const r = result.region;
+  const land = !!result.land;
+  const noun = land ? "arsa" : "daire";
+  const Noun = land ? "Arsa" : "Daire";
+  const nounDat = land ? "arsaya" : "daireye";
+  const nounGen = land ? "arsanın" : "dairenin";
+  const nounCom = land ? "arsayla" : "daireyle";
+  const subjectClass = land ? zoningClass(subject.details?.land_zoning) : null;
   const office = officeNameWithoutAgent(companySettings?.companyName, agent?.name);
   const today = new Date().toLocaleDateString("tr-TR");
   const location = [subject.neighborhood, subject.district, subject.city]
@@ -154,8 +188,9 @@ export function buildValuationReportHtml({
   // değeriyle (ilan seviyesine çevrilmiş) araya yerleştirilir.
   const subjectAskingUnit =
     result.unit / (1 - Number(result.factors.askingDiscountPercent || 0) / 100);
+  // Arsada tarla ile imarlı arsa aynı sıralamaya girmez.
   const comps = (r.listings || [])
-    .filter((l) => l.m2 && l.price)
+    .filter((l) => l.m2 && l.price && (!land || zoningClass(l.zoning) === subjectClass))
     .map((l) => ({ ...l, unit: l.price / l.m2 }))
     .sort((a, b) => a.unit - b.unit);
   // Tek A4 sayfaya sığsın diye konu dairenin çevresindeki 12 ilan gösterilir;
@@ -174,12 +209,14 @@ export function buildValuationReportHtml({
     .map((l, j) => {
       const i = from + j;
       return l.subject
-        ? `<tr class="me"><td>${i + 1}</td><td>${esc(subject.roomCount || "-")}</td><td>${Math.round(result.gross)}</td><td>${esc(formatTL(subjectAskingPrice))}</td><td>${unit(l.unit)}</td><td>${esc(subject.buildingAge !== "" ? subject.buildingAge : "-")}</td><td>Bu daire (ilan seviyesinde)</td></tr>`
-        : `<tr><td>${i + 1}</td><td>${esc(l.rooms || "-")}</td><td>${esc(l.m2)}</td><td>${esc(formatTL(l.price))}</td><td>${unit(l.unit)}</td><td>${esc(l.ageBand || "-")}</td><td>${esc(fmtDate(l.date))}</td></tr>`;
+        ? `<tr class="me"><td>${i + 1}</td><td>${esc((land ? subject.details?.land_zoning : subject.roomCount) || "-")}</td><td>${Math.round(result.gross)}</td><td>${esc(formatTL(subjectAskingPrice))}</td><td>${unit(l.unit)}</td><td>${esc(land ? "-" : subject.buildingAge !== "" ? subject.buildingAge : "-")}</td><td>Bu ${noun} (ilan seviyesinde)</td></tr>`
+        : `<tr><td>${i + 1}</td><td>${esc((land ? l.zoning : l.rooms) || "-")}</td><td>${esc(l.m2)}</td><td>${esc(formatTL(l.price))}</td><td>${unit(l.unit)}</td><td>${esc((land ? LAND_PLAN_SHORT[l.plan] : l.ageBand) || "-")}</td><td>${esc(fmtDate(l.date))}</td></tr>`;
     })
     .join("");
   const rankNote =
-    ranked.length > 12 ? ` ${ranked.length} kayıttan bu daireye en yakın 12'si gösteriliyor.` : "";
+    ranked.length > 12
+      ? ` ${ranked.length} kayıttan bu ${nounDat} en yakın 12'si gösteriliyor.`
+      : "";
   const ages = comps
     .filter((l) => l.date)
     .map((l) => (Date.now() - new Date(`${l.date}T00:00:00`)) / 86400000);
@@ -266,8 +303,8 @@ export function buildValuationReportHtml({
     direction ? ["Piyasa yönü", direction[0]] : null,
   ].filter(Boolean);
   const listRow = (l) =>
-    `<tr><td>${esc(l.rooms || "-")}</td><td>${esc(l.m2)}</td><td>${esc(l.ageBand || (l.age != null ? l.age : "-"))}</td><td>${esc(formatTL(l.price))}</td><td>${unit(l.unit)}</td><td class="num">${l.days} gün</td></tr>`;
-  const listHead = `<thead><tr><th>Oda</th><th>Brüt m²</th><th>Bina yaşı</th><th>İlan fiyatı</th><th>m² fiyatı</th><th class="num">Yayında</th></tr></thead>`;
+    `<tr><td>${esc((land ? l.zoning : l.rooms) || "-")}</td><td>${esc(l.m2)}</td><td>${esc((land ? LAND_PLAN_SHORT[l.plan] : l.ageBand || l.age) ?? "-")}</td><td>${esc(formatTL(l.price))}</td><td>${unit(l.unit)}</td><td class="num">${l.days} gün</td></tr>`;
+  const listHead = `<thead><tr><th>${land ? "İmar" : "Oda"}</th><th>${land ? "Arsa m²" : "Brüt m²"}</th><th>${land ? "Plan" : "Bina yaşı"}</th><th>İlan fiyatı</th><th>m² fiyatı</th><th class="num">Yayında</th></tr></thead>`;
   const aboutBlock =
     agent?.about && agent.about.trim()
       ? `<div class="band">Danışmanınız</div><div class="agent">${agent?.photoUrl ? `<img src="${esc(agent.photoUrl)}" alt=""/>` : ""}<div><div class="an">${esc(agent.name || office)}</div>${agent?.title ? `<div class="at">${esc(agent.title)}</div>` : ""}<div class="ac">${[agentPhone, agentEmail].filter(Boolean).map(esc).join(" · ")}</div></div></div><p style="margin:4px 0 0;white-space:pre-line">${esc(agent.about.trim())}</p>`
@@ -281,19 +318,31 @@ export function buildValuationReportHtml({
     result.ageBasis?.enough
       ? [
           "Baz alınan emsal",
-          result.ageBasis.nearest
-            ? `büyüklük, yaş ve oda sayısına en benzer ${result.ageBasis.basisCount} ilan (benzerlikle ağırlıklı)`
-            : result.ageBasis.sizeMatched
-              ? `yaşa ve büyüklüğe (${result.ageBasis.sizeRange[0]}-${result.ageBasis.sizeRange[1]} m²) yakın ${result.ageBasis.basisCount} ilan (${result.ageBasis.bands.join(", ")})`
-              : `yaşa yakın ${result.ageBasis.nearCount} ilan (${result.ageBasis.bands.join(", ")})`,
+          land
+            ? `imar durumu, plan ve büyüklüğe en benzer ${result.ageBasis.basisCount} ilan (benzerlikle ağırlıklı)`
+            : result.ageBasis.nearest
+              ? `büyüklük, yaş ve oda sayısına en benzer ${result.ageBasis.basisCount} ilan (benzerlikle ağırlıklı)`
+              : result.ageBasis.sizeMatched
+                ? `yaşa ve büyüklüğe (${result.ageBasis.sizeRange[0]}-${result.ageBasis.sizeRange[1]} m²) yakın ${result.ageBasis.basisCount} ilan (${result.ageBasis.bands.join(", ")})`
+                : `yaşa yakın ${result.ageBasis.nearCount} ilan (${result.ageBasis.bands.join(", ")})`,
         ]
       : ["Değerlendirilen ilan", r.source === "elle" ? "elle girildi" : `${r.listingCount} ilan`],
     result.ageBasis?.enough && result.fullRegion
       ? ["Mahallede kayıtlı toplam ilan", `${result.fullRegion.listingCount} ilan`]
       : null,
-    ["Ortanca ilan fiyatı", unit(r.medianM2)],
-    r.q1M2 && r.q3M2 ? ["İlanların orta yarısı", `${nf(r.q1M2)} - ${unit(r.q3M2)}`] : null,
-    r.medianArea ? ["Bölgede tipik daire", `${r.medianArea} m² brüt`] : null,
+    // Arsada ortanca, plana en benzer emsallere ağırlık verir; orta yarı ise
+    // plan farkı düzeltilmemiş ham ilanlardır - yan yana çelişkili görünmesin.
+    [
+      land ? "Ortanca ilan fiyatı (benzerlikle ağırlıklı)" : "Ortanca ilan fiyatı",
+      unit(r.medianM2),
+    ],
+    r.q1M2 && r.q3M2
+      ? [
+          land ? "Emsallerin orta yarısı (plan farkı düzeltilmeden)" : "İlanların orta yarısı",
+          `${nf(r.q1M2)} - ${unit(r.q3M2)}`,
+        ]
+      : null,
+    r.medianArea && !land ? ["Bölgede tipik daire", `${r.medianArea} m² brüt`] : null,
     ages2.typicalAge != null
       ? ["Bölgede tipik bina yaşı", `${ages2.typicalAge} (${ages2.agedCount} ilandan)`]
       : r.typicalAge != null
@@ -415,17 +464,17 @@ ${footer(1)}
 <div class="card mid"><div class="l">Piyasa değeri</div><div class="v">${esc(formatTL(result.value.mid))}</div><div class="s">${unit(result.unit)}</div></div>
 <div class="card"><div class="l">Üst fiyat</div><div class="v">${esc(formatTL(result.value.high))}</div><div class="s">pazarlama süresi uzayabilir</div></div>
 </div>
-${result.uncertainty ? `<p class="note" style="margin-top:8px"><b>Olası değer aralığı: ${esc(formatTL(result.uncertainty.low))} - ${esc(formatTL(result.uncertainty.high))}.</b> Bu bölgede karşılaştırılabilir ilanların fiyatları birbirinden çok farklı: benzer ${esc(result.uncertainty.tested)} ilanın her biri diğerlerinden tahmin edildiğinde tahminlerin %80'i ±%${esc(String(Math.round(result.uncertainty.p80 * 1000) / 10).replace(".", ","))} içinde kaldı. Bu yüzden ilan verisine dayalı değer bu aralıktan daha kesin verilemez; hızlı satış ve üst fiyat fiyatlama önerisidir. Kesin değer için konutun yerinde incelenmesi (arsa, bakım durumu, iç özellikler) gerekir.</p>` : ""}
+${result.uncertainty ? `<p class="note" style="margin-top:8px"><b>Olası değer aralığı: ${esc(formatTL(result.uncertainty.low))} - ${esc(formatTL(result.uncertainty.high))}.</b> Bu bölgede karşılaştırılabilir ilanların fiyatları birbirinden çok farklı: benzer ${esc(result.uncertainty.tested)} ilanın her biri diğerlerinden tahmin edildiğinde tahminlerin %80'i ±%${esc(String(Math.round(result.uncertainty.p80 * 1000) / 10).replace(".", ","))} içinde kaldı. Bu yüzden ilan verisine dayalı değer bu aralıktan daha kesin verilemez; hızlı satış ve üst fiyat fiyatlama önerisidir. ${land ? "Kesin değer için imar durum belgesi (belediyeden), tapu kaydı ve arazinin yerinde incelenmesi gerekir." : "Kesin değer için konutun yerinde incelenmesi (arsa, bakım durumu, iç özellikler) gerekir."}</p>` : ""}
 ${result.rent ? `<div class="cards" style="margin-top:8px"><div class="card"><div class="l">Tahmini aylık kira</div><div class="v">${esc(formatTL(result.rent.monthly))}</div></div>${result.rent.paybackYears ? `<div class="card"><div class="l">Kira ile geri dönüş süresi</div><div class="v">${esc(result.rent.paybackYears.toFixed(1).replace(".", ","))} yıl</div></div>` : ""}${result.rent.incomeValue ? `<div class="card"><div class="l">Mevcut kirayla yatırımcı değeri</div><div class="v">${esc(formatTL(result.rent.incomeValue))}</div><div class="s">${esc(formatTL(result.rent.currentRent))} × ${Math.round(result.rent.multiplierMonths)} ay</div></div>` : ""}</div>` : ""}
-<div class="band">Konut özellikleri</div>
+<div class="band">${land ? "Arsa özellikleri" : "Konut özellikleri"}</div>
 <div class="cols">${featTable(features.slice(0, half))}${featTable(features.slice(half))}</div>
 <div class="band">Değere etki eden özellikler</div>
-<p class="note" style="margin:0 0 6px">Bölgedeki ortanca ilan fiyatı ${unit(result.askingUnit)}; ilan fiyatlarından %${esc(result.factors.askingDiscountPercent)} pazarlık payı düşülerek ${unit(result.saleUnit)} bulundu. Dairenin bölgedeki tipik daireden farkları aşağıdaki gibi yansıtıldı.</p>
-${adjRows ? `<table class="list"><tbody>${adjRows}<tr><td><b>Toplam</b></td><td class="num"><b>${result.totalPercent > 0 ? "+" : ""}${esc(Math.round(result.totalPercent * 10) / 10)}%</b></td></tr></tbody></table>` : `<p class="note">Daire bölgedeki tipik daireyle aynı özellikte kabul edildi.</p>`}
+<p class="note" style="margin:0 0 6px">Bölgedeki ortanca ilan fiyatı ${unit(result.askingUnit)}; ilan fiyatlarından %${esc(result.factors.askingDiscountPercent)} pazarlık payı düşülerek ${unit(result.saleUnit)} bulundu. ${land ? "Arsanın emsal arsalardan farkları aşağıdaki gibi yansıtıldı." : "Dairenin bölgedeki tipik daireden farkları aşağıdaki gibi yansıtıldı."}</p>
+${adjRows ? `<table class="list"><tbody>${adjRows}<tr><td><b>Toplam</b></td><td class="num"><b>${result.totalPercent > 0 ? "+" : ""}${esc(Math.round(result.totalPercent * 10) / 10)}%</b></td></tr></tbody></table>` : `<p class="note">${Noun} bölgedeki tipik ${nounCom} aynı özellikte kabul edildi.</p>`}
 ${result.closedBlend ? `<p class="note" style="margin-top:6px">İlan verisinden bulunan değer, ofisin bu mahallede benzer büyüklükte son 2 yılda gerçekleşen ${esc(result.closedBlend.count)} satışının ortancasıyla (bugüne taşınmış) birleştirildi; gerçek satış verisinin ağırlığı %${Math.round(result.closedBlend.weight * 100)}. Sonuç m² fiyatı ${unit(result.unit)}.</p>` : ""}
 ${
   missing?.length
-    ? `<p class="note" style="margin-top:8px">Bilinmeyen özellikler (bölgedeki tipik daire gibi kabul edildi): ${esc(missing.map((m) => m.label.toLocaleLowerCase("tr")).join(", "))}.${result.extraSpread ? ` Bu belirsizlik nedeniyle değer aralığı %${esc(String(Math.round(result.extraSpread * 1000) / 10).replace(".", ","))} genişletildi.` : ""}</p>`
+    ? `<p class="note" style="margin-top:8px">Bilinmeyen özellikler (bölgedeki tipik ${noun} gibi kabul edildi): ${esc(missing.map((m) => m.label.toLocaleLowerCase("tr")).join(", "))}.${result.extraSpread ? ` Bu belirsizlik nedeniyle değer aralığı %${esc(String(Math.round(result.extraSpread * 1000) / 10).replace(".", ","))} genişletildi.` : ""}</p>`
     : ""
 }
 ${footer(2)}
@@ -435,13 +484,13 @@ ${footer(2)}
 <div class="band">Bölge piyasa göstergeleri - ${esc(r.neighborhood)}</div>
 <div class="metrics">${metrics.map(([k, v]) => `<div class="metric"><div>${esc(k)}</div><div>${esc(v)}</div></div>`).join("")}</div>
 ${
-  chart
+  chart && !land
     ? `<div class="band">${esc(r.city || subject.city || "Türkiye")} konut fiyat endeksi (TCMB)</div>${chart.svg}<p class="note">Son 6 ay: %${esc(chart.m6)}${chart.y1 ? ` · son 12 ay: %${esc(chart.y1)}` : ""} · son veri ${esc(fmtDate(chart.latest))} (${esc(chart.series)}). Endeks bölge geneli için fiyat değişimini gösterir; tek tek dairelerin fiyatı değildir.</p>`
     : ""
 }
 ${
   rankRows
-    ? `<div class="band">Dairenin emsal ilanlar arasındaki yeri (m² fiyatına göre)</div><table class="list"><thead><tr><th>#</th><th>Oda</th><th>Brüt m²</th><th>İlan fiyatı</th><th>m² fiyatı</th><th>Bina yaşı</th><th>İlan tarihi</th></tr></thead><tbody>${rankRows}</tbody></table><p class="note">İlanlar istenen fiyattır, gerçekleşen satış fiyatı değildir. Bu dairenin satırı, tahmini piyasa değerinin ilan seviyesine (pazarlık payı eklenerek) çevrilmiş halidir.${rankNote}</p>`
+    ? `<div class="band">${land ? "Arsanın aynı imar durumundaki emsaller arasındaki yeri" : "Dairenin emsal ilanlar arasındaki yeri"} (m² fiyatına göre)</div><table class="list"><thead><tr><th>#</th><th>${land ? "İmar" : "Oda"}</th><th>${land ? "Arsa m²" : "Brüt m²"}</th><th>İlan fiyatı</th><th>m² fiyatı</th><th>${land ? "Plan" : "Bina yaşı"}</th><th>İlan tarihi</th></tr></thead><tbody>${rankRows}</tbody></table><p class="note">İlanlar istenen fiyattır, gerçekleşen satış fiyatı değildir. Bu ${nounGen} satırı, tahmini piyasa değerinin ilan seviyesine (pazarlık payı eklenerek) çevrilmiş halidir.${rankNote}</p>`
     : ""
 }
 <div class="disc">${esc(disclaimer)}</div>
@@ -452,7 +501,7 @@ ${
     ? `<section class="page">
 ${marketBoxes.length ? `<div class="band">Piyasa nabzı - ${esc(r.neighborhood)}</div><div class="metrics">${marketBoxes.map(([k, v]) => `<div class="metric"><div>${esc(k)}</div><div>${esc(v)}</div></div>`).join("")}</div>${direction ? `<p class="note">Piyasa yönü son iki ilan güncellemesinin karşılaştırmasından çıkarılır: ${esc(direction[1])}.</p>` : ""}` : ""}
 ${speedRows.length ? `<div class="band">Fiyat seviyesine göre yayında kalma süresi</div><table class="list"><thead><tr><th>Fiyat seviyesi</th><th class="num">Emsal ilan</th><th class="num">Ortanca yayın süresi</th></tr></thead><tbody>${speedRows.map(([l, n, d]) => `<tr><td>${esc(l)}</td><td class="num">${n}</td><td class="num">${d} gün</td></tr>`).join("")}</tbody></table><p class="note">Seviyeler bu raporun hızlı satış ve üst fiyat değerlerinin ilan fiyatı karşılığına göre ayrılmıştır. Yüksek fiyatlı ilanların daha uzun süre yayında kalması, fiyatın satış süresine etkisini gösterir.</p>` : ""}
-${waiting.length ? `<div class="band">Uzun süredir satılmayı bekleyen emsaller (90 gün ve üzeri)</div><table class="list">${listHead}<tbody>${waiting.map(listRow).join("")}</tbody></table>${waitingMedUnit ? `<p class="note">Bu ilanların ortanca m² fiyatı ${unit(waitingMedUnit)}; bu dairenin ilan seviyesindeki m² fiyatı ${unit(subjectAskingUnit)}.</p>` : ""}` : ""}
+${waiting.length ? `<div class="band">Uzun süredir satılmayı bekleyen emsaller (90 gün ve üzeri)</div><table class="list">${listHead}<tbody>${waiting.map(listRow).join("")}</tbody></table>${waitingMedUnit ? `<p class="note">Bu ilanların ortanca m² fiyatı ${unit(waitingMedUnit)}; bu ${nounGen} ilan seviyesindeki m² fiyatı ${unit(subjectAskingUnit)}.</p>` : ""}` : ""}
 ${fresh.length ? `<div class="band">Son 30 günde yayına giren emsaller</div><table class="list">${listHead}<tbody>${fresh.map(listRow).join("")}</tbody></table>` : ""}
 ${aboutBlock}
 <p class="note" style="margin-top:8px">Yayın süreleri ${esc(fmtDate(r.asOf))} tarihli ilan verisine göredir; Sahibinden'deki ilan tarihi yayın veya son güncelleme tarihi olabilir.</p>
