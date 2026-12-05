@@ -31,7 +31,8 @@ async function loadListing(supabaseAdmin, token) {
   if (error) console.error("shared-listing query:", error.message);
   // Elenen, silinen ya da karşı tarafın paylaşıma açmadığı ev gösterilmez.
   if (!data || data.deleted_at || data.share_status !== "acik" || data.status === "elendi") return null;
-  // delete_customer_cascade dış evleri silmiyor - silinen müşterinin linki kapanmalı.
+  // delete_customer_cascade dış evleri de siliyor (5 Ara 2026'dan beri); bu
+  // kontrol ondan önce silinmiş müşteriler ve RPC dışı silme için yedek.
   const { data: customer } = await supabaseAdmin
     .from("customers")
     .select("id")

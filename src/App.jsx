@@ -2452,7 +2452,7 @@ export default function App() {
   };
 
   // Tüm cascade (payments->deals->tickets->customers->group_class_enrollments->
-  // attachments x2) delete_customer_cascade RPC'sinde tek bir transaction —
+  // attachments->buyer_listings) delete_customer_cascade RPC'sinde tek bir transaction —
   // eskiden ayrı ayrı await edilen adımlardan biri (örn. payments'in owner-only
   // RLS'i) başarısız olursa önceki adımlar geri alınmıyor, son 3 adımda hiç
   // hata kontrolü yapılmıyordu (bkz. migration add_delete_customer_cascade_rpc).
@@ -2474,6 +2474,7 @@ export default function App() {
     setPayments((prev) => prev.filter((p) => !dealIds.includes(p.dealId)));
     setGroupClassEnrollments((prev) => prev.filter((e) => e.customerId !== id));
     setAttachments((prev) => prev.filter((att) => !(att.entityType === "customers" && att.entityId === id) && !(att.entityType === "deals" && dealIds.includes(att.entityId))));
+    setBuyerListings((prev) => prev.filter((l) => l.customerId !== id));
 
     logAction("customers", id, "deleted", `${customer?.name || "Müşteri"} çöp kutusuna taşındı`);
     customerDeals.forEach((d) => logAction("deals", d.id, "deleted", `${d.title} (${DEAL_WORD_FORMS[dealWordKind(companySettings?.sector)].bare}) çöp kutusuna taşındı`));
