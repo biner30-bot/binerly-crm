@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import { applyServiceCapacity } from "./_appointment-concurrency.js";
 import { buildShiftAvailability, fetchShiftData, shiftWindowsByWeekday } from "./_appointment-shifts.js";
 import { publicEstimate, sanitizeSubject, saveValuationRequest } from "./_valuation-request.js";
+import { handleSharedListing } from "./_shared-listing.js";
 
 // KVKK ispat kaydı için — deal-approval.js'teki AYNI fonksiyon, aralarında
 // import olmadığı için kopyalanmış (bkz. sql/2026-07-31_consent_ip_and_text.sql).
@@ -244,6 +245,14 @@ export default async function handler(req, res) {
   // req.query bazı durumlarda güvenilir doldurulmuyor (bkz. whatsapp-webhook.js) —
   // sorgu parametresini doğrudan req.url'den elle ayrıştırıyoruz.
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+  // /ev/<token>: token işletmenin değil evin paylaşım anahtarı - company_settings
+  // aramasından önce ayrılır.
+  if (
+    (req.method === "GET" && url.searchParams.get("view") === "ev") ||
+    (req.method === "POST" && (req.body || {}).action === "ev-response")
+  ) {
+    return handleSharedListing(req, res, { supabaseAdmin, url, fetchIndexHtml, escapeHtml, getClientIp });
+  }
   const token = req.method === "GET" ? url.searchParams.get("token") : (req.body || {}).token;
   if (!token) return res.status(400).json({ error: "Eksik token." });
   // Aşağıdaki .or() filtresine ham girdi olarak gidiyor - token her zaman ya

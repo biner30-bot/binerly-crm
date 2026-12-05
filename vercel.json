@@ -18,7 +18,11 @@
       "destination": "/api/lead-capture?view=randevu-al&render=html&token=:token"
     },
     {
-      "source": "/((?!api/|assets/|favicon.svg|googlef5e0c478299694a1.html|robots\\.txt|sitemap\\.xml|blog|vitrin|randevu-onay|randevu-al|yer-gosterme).*)",
+      "source": "/ev/:token",
+      "destination": "/api/lead-capture?view=ev&render=html&token=:token"
+    },
+    {
+      "source": "/((?!api/|assets/|favicon.svg|googlef5e0c478299694a1.html|robots\\.txt|sitemap\\.xml|blog|vitrin|randevu-onay|randevu-al|yer-gosterme|ev/).*)",
       "destination": "/index.html"
     }
   ]

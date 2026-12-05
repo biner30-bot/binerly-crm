@@ -900,6 +900,8 @@ export function CustomerDetail({
   officeMembers = [],
   onSaveBuyerListings,
   onDeleteBuyerListing,
+  onRefreshBuyerListings,
+  buyerListingPhotoApi,
   onStartSharedDeal,
   agentName = "",
   onSaveShowing,
@@ -1219,7 +1221,10 @@ export function CustomerDetail({
           agentName={agentName}
           onSave={onSaveBuyerListings}
           onDelete={onDeleteBuyerListing}
+          onRefresh={onRefreshBuyerListings}
+          photoApi={buyerListingPhotoApi}
           onStartSharedDeal={onStartSharedDeal}
+          notify={notify}
         />
       )}
 

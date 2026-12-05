@@ -460,6 +460,13 @@ function rowToBuyerListing(r) {
     officePropertyId: r.office_property_id || null,
     note: r.note || "",
     shownAt: r.shown_at || null,
+    shareToken: r.share_token || "",
+    linkOpenCount: r.link_open_count || 0,
+    linkFirstOpenedAt: r.link_first_opened_at || null,
+    linkLastOpenedAt: r.link_last_opened_at || null,
+    customerResponse: r.customer_response || null,
+    customerResponseReason: r.customer_response_reason || "",
+    customerResponseAt: r.customer_response_at || null,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   };
@@ -2728,12 +2735,29 @@ export default function App() {
     return true;
   };
   const deleteBuyerListing = async (id) => {
+    const now = new Date().toISOString();
+    const batchId = uid();
     const { error } = await supabase
       .from("buyer_listings")
-      .update({ deleted_at: new Date().toISOString(), deleted_batch_id: uid() })
+      .update({ deleted_at: now, deleted_batch_id: batchId })
       .eq("id", id);
     if (error) { notify(`Silinemedi: ${error.message}`); return; }
+    // Aynı batch: çöp kutusundan geri alınınca fotoğraflar da döner.
+    await supabase.from("attachments").update({ deleted_at: now, deleted_batch_id: batchId }).eq("entity_type", "buyer_listing_photos").eq("entity_id", id).is("deleted_at", null);
+    setAttachments((prev) => prev.filter((a) => !(a.entityType === "buyer_listing_photos" && a.entityId === id)));
     setBuyerListings((prev) => prev.filter((x) => x.id !== id));
+  };
+  // Müşteri cevabı ve link açılışları sunucuda (api/_shared-listing.js) yazılır -
+  // müşteri kartı açılırken güncel hali çekilir.
+  const refreshBuyerListings = async (customerId) => {
+    const { data, error } = await supabase.from("buyer_listings").select("*").eq("customer_id", customerId).is("deleted_at", null);
+    if (error || !data) return;
+    const fresh = data.map(rowToBuyerListing);
+    setBuyerListings((prev) => {
+      const byId = new Map(prev.map((x) => [x.id, x]));
+      fresh.forEach((f) => byId.set(f.id, f));
+      return [...byId.values()].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    });
   };
 
   // Belge metni burada üretilip DB'ye dondurulur - onay sayfası (api/deal-approval.js
@@ -4031,6 +4055,15 @@ export default function App() {
     let next = existing.reduce((max, a) => Math.max(max, a.sortOrder ?? 0), -1) + 1;
     for (const file of files) {
       await uploadAttachment("property_photos", propertyId, file, { sortOrder: next });
+      next += 1;
+    }
+  };
+
+  const uploadBuyerListingPhotos = async (listingId, files) => {
+    const existing = attachments.filter((a) => a.entityType === "buyer_listing_photos" && a.entityId === listingId);
+    let next = existing.reduce((max, a) => Math.max(max, a.sortOrder ?? 0), -1) + 1;
+    for (const file of files) {
+      await uploadAttachment("buyer_listing_photos", listingId, file, { sortOrder: next });
       next += 1;
     }
   };
@@ -7912,6 +7945,14 @@ export default function App() {
           officeMembers={office?.members || []}
           onSaveBuyerListings={saveBuyerListings}
           onDeleteBuyerListing={deleteBuyerListing}
+          onRefreshBuyerListings={refreshBuyerListings}
+          buyerListingPhotoApi={{
+            photosFor: (id) => attachments.filter((a) => a.entityType === "buyer_listing_photos" && a.entityId === id),
+            upload: uploadBuyerListingPhotos,
+            reorder: reorderPropertyPhotos,
+            remove: deleteAttachment,
+            getSignedUrls,
+          }}
           agentName={session.user.user_metadata?.full_name || ""}
           onSaveShowing={saveShowing}
           offers={propertyOffers}

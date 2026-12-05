@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Badge, ConfirmDialog, InfoTip, WhatsAppIcon, formatTL, toWhatsAppNumber } from "./shared";
 import { matchEmlakListing } from "./Sectors";
 import {
@@ -21,6 +21,23 @@ export function findPhone(text) {
 }
 import { parseSearchPages } from "./priceEstimate";
 import { printShowingDocument } from "./Showings";
+import { ListingPhotos, comparePhotos } from "./ListingPhotos";
+
+// Müşteriye giden link her zaman canlı alan adıyla (yerelde test ederken de).
+const SHARE_BASE =
+  typeof window !== "undefined" && !window.location.hostname.endsWith("binerly.com")
+    ? window.location.origin
+    : "https://binerly.com";
+export const buyerListingShareUrl = (l) => (l.shareToken ? `${SHARE_BASE}/ev/${l.shareToken}` : "");
+const fmtShort = (iso) =>
+  iso
+    ? new Date(iso).toLocaleString("tr-TR", {
+        day: "numeric",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "";
 
 // Paylaşımlı işlemde bizim payımız sadece alıcı/kiracı tarafının hizmet bedeli
 // (KDV dahil - uygulamada tutar alanı KDV dahil); satıcı tarafı karşı emlakçının.
@@ -391,9 +408,18 @@ export function BuyerListings({
   agentName = "",
   onSave,
   onDelete,
+  onRefresh,
+  photoApi = null,
   onStartSharedDeal,
+  notify,
 }) {
   const [mode, setMode] = useState(null);
+  const [photosOpen, setPhotosOpen] = useState(null);
+  // Link açılışları ve müşteri cevabı sunucuda yazılır - kart açılınca tazelenir.
+  useEffect(() => {
+    onRefresh?.(customer.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customer.id]);
   const [editing, setEditing] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [showClosed, setShowClosed] = useState(false);
@@ -440,7 +466,7 @@ export function BuyerListings({
     <div style={{ marginBottom: 16 }}>
       <p style={{ fontSize: 13, fontWeight: 500, margin: "0 0 6px" }}>
         Dışarıda bulunan evler ({open.length})
-        <InfoTip text="Portföyünüzde uyan ev yoksa alıcıyı kaçırmayın: ofis arkadaşınızın, Sahibinden'deki ya da çevredeki emlakçıların evlerini buraya ekleyin. Paylaşımlı işlemde alıcı tarafının hizmet bedelini siz, satıcı tarafınınkini karşı emlakçı alır. Müşteriye sunmadan önce karşı tarafa paylaşıma açık mı diye sorun - 'Açık' işaretlenmeden ev müşteriye gönderilemez ve portalda görünmez. Karşı ofis, telefon ve ilan numarası müşteriye hiçbir yerde gösterilmez - WhatsApp mesajında da yer almaz." />
+        <InfoTip text="Portföyünüzde uyan ev yoksa alıcıyı kaçırmayın: ofis arkadaşınızın, Sahibinden'deki ya da çevredeki emlakçıların evlerini buraya ekleyin. Paylaşımlı işlemde alıcı tarafının hizmet bedelini siz, satıcı tarafınınkini karşı emlakçı alır. Müşteriye sunmadan önce karşı tarafa paylaşıma açık mı diye sorun - 'Açık' işaretlenmeden ev müşteriye gönderilemez ve portalda görünmez. Karşı ofis, telefon ve ilan numarası müşteriye hiçbir yerde gösterilmez - WhatsApp mesajında da yer almaz. WhatsApp mesajındaki link giriş istemez: müşteri evi yüklediğiniz fotoğraflarla görür, 'Görmek istiyorum' derse size arama görevi düşer, linki açıp açmadığını burada görürsünüz." />
       </p>
       {!hasOwnMatches && hasDemand && open.length === 0 && (
         <p
@@ -520,6 +546,34 @@ export function BuyerListings({
                 Not: {l.note}
               </p>
             )}
+            {(l.customerResponse || l.linkOpenCount > 0 || l.status === "gonderildi") &&
+              shareOpen(l) && (
+                <p
+                  style={{
+                    margin: "4px 0 0",
+                    fontSize: 12,
+                    display: "flex",
+                    gap: 6,
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  {l.customerResponse === "gormek" && (
+                    <Badge tone="success">Görmek istiyor · {fmtShort(l.customerResponseAt)}</Badge>
+                  )}
+                  {l.customerResponse === "uygun_degil" && (
+                    <Badge tone="danger">
+                      Uygun değil
+                      {l.customerResponseReason ? `: ${l.customerResponseReason}` : ""}
+                    </Badge>
+                  )}
+                  <span style={{ color: "var(--text-muted)" }}>
+                    {l.linkOpenCount > 0
+                      ? `Link ${l.linkOpenCount} kez açıldı, son ${fmtShort(l.linkLastOpenedAt)}`
+                      : "Link henüz açılmadı"}
+                  </span>
+                </p>
+              )}
             {!shareOpen(l) && l.status !== "elendi" && (
               <div
                 style={{
@@ -602,7 +656,11 @@ export function BuyerListings({
               {shareOpen(l) && wa && (
                 <a
                   href={`https://wa.me/${wa}?text=${encodeURIComponent(
-                    `Merhaba ${customer.name?.split(" ")[0] || ""}, aradığınız kriterlere uyan bir ev buldum:\n\n${buyerListingShareText(l)}\n\nGörmek isterseniz gösterim için gün ayarlayalım.`,
+                    `Merhaba ${customer.name?.split(" ")[0] || ""}, aradığınız kriterlere uyan bir ev buldum:\n\n${buyerListingShareText(l)}${
+                      buyerListingShareUrl(l)
+                        ? `\n\nFotoğraflar ve ayrıntılar: ${buyerListingShareUrl(l)}\n\nBeğenirseniz sayfadaki "Görmek istiyorum"a basın, gösterim için gün ayarlayalım.`
+                        : "\n\nGörmek isterseniz gösterim için gün ayarlayalım."
+                    }`,
                   )}`}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -666,6 +724,42 @@ export function BuyerListings({
                   Paylaşımlı işlem başlat
                 </button>
               )}
+              {shareOpen(l) && buyerListingShareUrl(l) && (
+                <>
+                  <button
+                    type="button"
+                    style={{ fontSize: 12 }}
+                    title="Müşteriye giden sayfanın bağlantısı - giriş istemez"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(buyerListingShareUrl(l));
+                        notify?.("Link kopyalandı.", "success");
+                      } catch {
+                        notify?.(`Kopyalanamadı: ${buyerListingShareUrl(l)}`);
+                      }
+                    }}
+                  >
+                    Linki kopyala
+                  </button>
+                  <a
+                    href={`${buyerListingShareUrl(l)}?onizleme=1`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ fontSize: 12 }}
+                  >
+                    Önizle
+                  </a>
+                </>
+              )}
+              {photoApi && (
+                <button
+                  type="button"
+                  style={{ fontSize: 12 }}
+                  onClick={() => setPhotosOpen((id) => (id === l.id ? null : l.id))}
+                >
+                  Fotoğraflar ({photoApi.photosFor(l.id).length})
+                </button>
+              )}
               <button type="button" style={{ fontSize: 12 }} onClick={() => setEditing(l.id)}>
                 Düzenle
               </button>
@@ -677,6 +771,19 @@ export function BuyerListings({
                 Sil
               </button>
             </div>
+            {photoApi && photosOpen === l.id && (
+              <div style={{ marginTop: 8 }}>
+                <ListingPhotos
+                  photos={[...photoApi.photosFor(l.id)].sort(comparePhotos)}
+                  onUpload={(files) => photoApi.upload(l.id, files)}
+                  onReorder={photoApi.reorder}
+                  onDelete={photoApi.remove}
+                  getSignedUrls={photoApi.getSignedUrls}
+                  notify={notify || (() => {})}
+                  hint="Müşteriye giden sayfada görünür. Karşı ofisin logosu ya da filigranı olan fotoğraf yüklemeyin - gösterimde çektiğiniz ya da karşı danışmanın filigransız gönderdiği fotoğrafları ekleyin. İlk fotoğraf kapaktır."
+                />
+              </div>
+            )}
           </div>
         );
       })}

@@ -122,6 +122,7 @@ const AdminPage = lazy(() => import("./AdminPage.jsx"));
 const DealApprovalPage = lazy(() => import("./DealApprovalPage.jsx"));
 const LeadCapturePage = lazy(() => import("./LeadCapturePage.jsx"));
 const AppointmentRequestPage = lazy(() => import("./AppointmentRequestPage.jsx"));
+const SharedListingPage = lazy(() => import("./SharedListingPage.jsx"));
 const ShowcasePage = lazy(() => import("./ShowcasePage.jsx"));
 
 const path = window.location.pathname;
@@ -145,7 +146,10 @@ const isPortal = path.startsWith("/portal") || isPortalHost;
 // kurulabilir bir "uygulama" gibi görünmesin. Portal'ın kendi PWA'sı
 // portal.binerly.com'da (aşağıdaki isPortal dalı).
 const isPublicOneShot =
-  path.startsWith("/randevu-al/") || path.startsWith("/lead/") || path.startsWith("/vitrin/");
+  path.startsWith("/randevu-al/") ||
+  path.startsWith("/lead/") ||
+  path.startsWith("/vitrin/") ||
+  path.startsWith("/ev/");
 
 if (isPublicOneShot && !isPortalHost) {
   document.querySelector('link[rel="manifest"]')?.remove();
@@ -233,6 +237,7 @@ function resolvePage() {
   if (path.startsWith("/lead/")) return <LeadCapturePage />;
   if (path.startsWith("/randevu-al/")) return <AppointmentRequestPage />;
   if (path.startsWith("/vitrin/")) return <ShowcasePage />;
+  if (path.startsWith("/ev/")) return <SharedListingPage />;
   if (isPortal) return <CustomerPortal />;
   return <App />;
 }
@@ -245,7 +250,8 @@ ReactDOM.createRoot(document.getElementById("root")).render(
         !path.startsWith("/onay/") &&
         !path.startsWith("/lead/") &&
         !path.startsWith("/randevu-al/") &&
-        !path.startsWith("/vitrin/") && <CookieConsentBanner />}
+        !path.startsWith("/vitrin/") &&
+        !path.startsWith("/ev/") && <CookieConsentBanner />}
     </ErrorBoundary>
   </React.StrictMode>,
 );
