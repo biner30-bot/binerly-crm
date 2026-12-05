@@ -49,6 +49,13 @@ const DETAIL_LABELS = {
   energy_class: "Enerji sınıfı",
   deposit: "Depozito",
   monthly_rent: "Aylık kira",
+  land_zoning: "İmar durumu",
+  land_plan: "İmar planı",
+  land_emsal: "Emsal (KAKS)",
+  land_share: "Tapu",
+  land_road: "Yola cephe",
+  land_utilities: "Elektrik / su",
+  land_slope: "Eğim",
 };
 const MONEY_DETAILS = new Set(["dues", "deposit", "monthly_rent"]);
 
@@ -297,7 +304,7 @@ function ShowcaseListings({ listings, phone, companyName, cardStyle }) {
               >
                 {[
                   ["Oda", opened.roomCount],
-                  ["Brüt m²", opened.grossM2],
+                  [opened.propertyType === "Arsa" ? "Alan (m²)" : "Brüt m²", opened.grossM2],
                   ["Net m²", opened.netM2],
                   ["Bina yaşı", opened.buildingAge],
                   [
