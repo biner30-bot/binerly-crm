@@ -1283,3 +1283,19 @@ export function analyzeComparables(subject, comparables, rawOptions = {}, today 
     options: o,
   };
 }
+
+// Müşteriye giden her yerde (WhatsApp, portal, teklif başlığı, yer gösterme
+// belgesi) ilan başlığı yerine bu kullanılır: Sahibinden başlıklarında sık sık
+// karşı ofisin adı geçiyor ("...EMLAK'TAN SATILIK 3+1"). SQL tarafındaki
+// portal_emlak_overview aynı biçimi üretir - değişirse orayı da güncelle.
+const TX_TITLE = { satilik: "Satılık", kiralik: "Kiralık", devren_kiralik: "Devren kiralık" };
+export function buyerListingPublicTitle(l, { withTransaction = true, withPlace = false } = {}) {
+  const base = [
+    withTransaction ? TX_TITLE[l.transactionType || "satilik"] : null,
+    l.roomCount,
+    l.propertyType || "Ev",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return withPlace && l.neighborhood ? `${base} - ${l.neighborhood}` : base;
+}

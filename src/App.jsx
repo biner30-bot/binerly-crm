@@ -39,7 +39,7 @@ import { appendHistory, trackedNeighborhoodAlerts } from "./neighborhoodStats";
 import { OfficeTab } from "./Office";
 import { ProspectsTab, mergeProspects } from "./Prospects";
 import { istanbulToday, staleRegionAlerts } from "./priceEstimate";
-import { authorizationStatus, AUTHORIZATION_NOTICE_DAYS, propertyAsListingDeal, CLOSED_STATUSES, nextRentReviewDate } from "./realEstate";
+import { authorizationStatus, AUTHORIZATION_NOTICE_DAYS, propertyAsListingDeal, CLOSED_STATUSES, nextRentReviewDate, buyerListingPublicTitle } from "./realEstate";
 import { PDF_TEMPLATES, buildMergeData, renderTemplateBlocks, TemplateGallery, TABLE_ROW_HEIGHT } from "./PdfTemplates";
 import { TemplateEditor } from "./PdfTemplateEditor";
 import { LandingEmlak } from "./LandingEmlak";
@@ -7924,7 +7924,7 @@ export default function App() {
             setViewingCustomer(null);
             setEditingDeal({
               customerId: listing.customerId,
-              title: listing.title,
+              title: buyerListingPublicTitle(listing, { withPlace: true }),
               value: fee || "",
               kdvRate: Number(companySettings?.realEstateSettings?.serviceFeeKdvPercent ?? 20),
             });

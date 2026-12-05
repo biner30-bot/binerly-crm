@@ -3,6 +3,7 @@ import { Badge, ConfirmDialog, InfoTip, WhatsAppIcon, formatTL, toWhatsAppNumber
 import { matchEmlakListing } from "./Sectors";
 import {
   buildShowingDocumentText,
+  buyerListingPublicTitle,
   computeTransactionCosts,
   parseListingText,
   propertyAsListingDeal,
@@ -101,7 +102,12 @@ export function buyerListingShareText(l) {
   const price = l.price
     ? `${Number(l.price).toLocaleString("tr-TR")} TL${l.transactionType === "kiralik" ? " / ay" : ""}`
     : "";
-  return [l.title, [l.neighborhood, l.district].filter(Boolean).join(", "), specs, price]
+  return [
+    buyerListingPublicTitle(l),
+    [l.neighborhood, l.district].filter(Boolean).join(", "),
+    specs,
+    price,
+  ]
     .filter(Boolean)
     .join("\n");
 }
@@ -625,7 +631,11 @@ export function BuyerListings({
                       text: buildShowingDocumentText({
                         company: companySettings,
                         realEstateSettings: companySettings?.realEstateSettings,
-                        property: { ...l, transactionType: l.transactionType || "satilik" },
+                        property: {
+                          ...l,
+                          title: buyerListingPublicTitle(l, { withTransaction: false }),
+                          transactionType: l.transactionType || "satilik",
+                        },
                         customer,
                         showing: {
                           shownAt: l.shownAt || new Date().toISOString(),
