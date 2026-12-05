@@ -70,6 +70,25 @@ function displayPlace(s) {
 // "... #<ilanNo>" satırıyla başlar, ardından "m²<tab>oda" ve "<fiyat> TL"
 // satırları gelir. Kopyalama tarayıcıya göre sekmeleri boşluğa çevirebildiği
 // için ayraç olarak her türlü boşluk kabul edilir.
+// Arama başlığındaki tip ("... Satılık Ev" aramanızda) bölge kaydının tipi
+// olur ve findRegion birebir eşleştirir. Eşlenmeyen bir ad ("Ev", "Konut")
+// kaydedilirse bölge hiçbir analizde bulunamıyordu - tanınmayan tip null döner,
+// çağıran analizdeki tipi kullanır.
+const SEARCH_PROPERTY_TYPES = [
+  [/^daire$/i, "Daire"],
+  [/^rezidans$/i, "Rezidans"],
+  [/^müstakil(\s*ev)?$/i, "Müstakil Ev"],
+  [/^villa$/i, "Villa"],
+  [/^yazlık$/i, "Yazlık"],
+  [/^arsa$/i, "Arsa"],
+  [/^(dükkan|mağaza|dükkan\s*[&/]\s*mağaza)$/i, "Dükkan / Mağaza"],
+  [/^(ofis|büro|büro\s*[&/]\s*ofis)$/i, "Ofis"],
+  [/^depo/i, "Depo"],
+  [/^bina$/i, "Bina"],
+];
+export const searchPropertyType = (raw) =>
+  SEARCH_PROPERTY_TYPES.find(([re]) => re.test(String(raw || "").trim()))?.[1] || null;
+
 export function parseSearchResults(raw) {
   const text = String(raw || "").replace(/\r/g, "");
   const lines = text.split("\n").map((l) => l.trim());
@@ -79,7 +98,8 @@ export function parseSearchResults(raw) {
   if (quote) {
     out.neighborhood = displayPlace(quote[1]);
     out.transactionType = quote[2] === "Kiralık" ? "kiralik" : "satilik";
-    out.propertyType = quote[3].trim();
+    out.propertyTypeRaw = quote[3].trim();
+    out.propertyType = searchPropertyType(out.propertyTypeRaw);
   }
   const address = text.match(/Adres\s*([^\n]+?)\s*Tümünü Temizle/);
   if (address) {

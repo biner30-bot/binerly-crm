@@ -1618,6 +1618,13 @@ export function RegionPaste({
             </b>{" "}
             · {draft.transactionType === "kiralik" ? "Kiralık" : "Satılık"} {draft.propertyType}
           </p>
+          {draft.parsed.propertyTypeRaw && !draft.parsed.propertyType && (
+            <p style={{ fontSize: 12.5, margin: "0 0 6px", color: "var(--warning, #b45309)" }}>
+              <i className="ti ti-alert-triangle" aria-hidden="true" /> Aramadaki tip (&quot;
+              {draft.parsed.propertyTypeRaw}&quot;) tanınmadı - {draft.propertyType} olarak
+              kaydedilecek. Farklıysa yukarıda tipi değiştirip tekrar yapıştırın.
+            </p>
+          )}
           {multiPage && (
             <p style={{ fontSize: 12.5, margin: "0 0 6px" }}>
               <i className="ti ti-files" aria-hidden="true" /> {draft.parsed.pages.length} sayfa
