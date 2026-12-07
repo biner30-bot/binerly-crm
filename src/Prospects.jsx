@@ -355,11 +355,6 @@ const FIRST_CALL_STEPS = [
   "Fiyat sorulursa evi görmeden fiyat vermeyin - evi gördükten sonra bölgedeki benzerleriyle birlikte konuşun.",
   "İstemezse nedenini nazikçe sorun. Sohbette kişisel bir konu açılırsa (düğün, taşınma, tatil) not alın, sonraki aramada önce onu sorun.",
 ];
-const FOLLOWUP_RULES = [
-  "Ret bir kapanış değil: her retten sonra aralığı açarak tekrar arayın (10 gün, 2 hafta, 3 hafta, 1 ay).",
-  "Her aramada önce hal hatır ve geçen sefer konuştuğunuz kişisel konu, sonra evle ilgili süreç: kaç kişi aradı, gezen oldu mu, pazarlık nasıl gidiyor?",
-  `Darlamayın. ${MAX_REFUSALS - 1}-${MAX_REFUSALS} retten sonra bırakın; hakaret varsa hemen bırakın ve kaydettiğiniz isim/telefonu silin.`,
-];
 const OBJECTIONS = [
   [
     "Emlakçıyla çalışmak istemiyorum.",
@@ -712,12 +707,6 @@ function CallGuide() {
           <p style={{ margin: "4px 0 6px 16px", color: "var(--text-secondary)" }}>{a}</p>
         </details>
       ))}
-      <p style={{ fontWeight: 600, margin: "10px 0 6px" }}>Takip kuralları</p>
-      <ul style={{ margin: 0, paddingLeft: 20, lineHeight: 1.6 }}>
-        {FOLLOWUP_RULES.map((s) => (
-          <li key={s}>{s}</li>
-        ))}
-      </ul>
     </div>
   );
 }
