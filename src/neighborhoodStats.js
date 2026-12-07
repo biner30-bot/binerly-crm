@@ -197,13 +197,76 @@ function clean(listings) {
 
 function groupStats(rows) {
   const units = rows.map((l) => l.unit).sort((a, b) => a - b);
+  const prices = rows.map((l) => l.price).sort((a, b) => a - b);
+  const range = rows.length >= 4;
   return {
     count: rows.length,
     unit: pct(units, 0.5),
-    price: median(rows.map((l) => l.price)),
+    price: median(prices),
+    priceLo: range ? pct(prices, 0.25) : null,
+    priceHi: range ? pct(prices, 0.75) : null,
     m2: median(rows.map((l) => l.m2)),
     thin: rows.length < MIN_GROUP,
   };
+}
+
+const nfInt = (n) => new Intl.NumberFormat("tr-TR").format(Math.round(n));
+// Danışman m² ile çarpmakla uğraşmasın diye toplam fiyat kısa yazılır.
+export function moneyShort(n, rent = false) {
+  if (rent) return nfInt(Math.round(n / 500) * 500);
+  if (n >= 1e6) return `${String(Math.round(n / 1e5) / 10).replace(".", ",")} milyon`;
+  return `${nfInt(Math.round(n / 1e4) * 10)} bin`;
+}
+export function priceRange(lo, hi, rent = false) {
+  const a = moneyShort(lo, rent);
+  const b = moneyShort(hi, rent);
+  // "4,6 milyon - 6,5 milyon" yerine "4,6 - 6,5 milyon"
+  const unitWord = !rent && / milyon$/.test(a) && / milyon$/.test(b);
+  return `${unitWord ? a.replace(/ milyon$/, "") : a} - ${b} TL${rent ? "/ay" : ""}`;
+}
+
+// Büyük evin m² fiyatı düşer: genel ortancayla çarpmak büyük evi pahalı,
+// küçüğü ucuz gösterir. Bu yüzden benzer büyüklükteki (-%20/+%25) ilanlara
+// bakılır; yeterli yoksa en yakın büyüklükteki 10 ilana (genel ortanca 400 m²
+// evi şişirir) bakılır ve bu belirtilir.
+export function estimateForSize(a, m2) {
+  const pts = a?.sizePoints || [];
+  const size = Number(m2);
+  if (!(size >= 20) || pts.length < MIN_GROUP) return null;
+  let near = pts.filter((p) => p.m2 >= size * 0.8 && p.m2 <= size * 1.25);
+  const similar = near.length >= 5;
+  if (!similar) {
+    const gap = (p) => Math.abs(Math.log(p.m2 / size));
+    near = [...pts].sort((x, y) => gap(x) - gap(y)).slice(0, 10);
+  }
+  const units = near.map((p) => p.unit).sort((x, y) => x - y);
+  const m2s = near.map((p) => p.m2);
+  const mid = pct(units, 0.5) * size;
+  return {
+    m2: size,
+    count: near.length,
+    similar,
+    nearFrom: Math.min(...m2s),
+    nearTo: Math.max(...m2s),
+    lo: pct(units, 0.25) * size,
+    mid,
+    hi: pct(units, 0.75) * size,
+    sale: a.saleUnit && a.medianUnit ? mid * (a.saleUnit / a.medianUnit) : null,
+  };
+}
+
+// Bölgede en sık görülen büyüklükler (ilanların m² dağılımından), müşteri
+// kendi evini en yakın satırda bulsun.
+function sizeTable(a, kept) {
+  if (kept.length < 8) return [];
+  const m2s = kept.map((l) => l.m2).sort((x, y) => x - y);
+  const sizes = [];
+  for (const p of [0.1, 0.35, 0.65, 0.9]) {
+    const s = Math.round(pct(m2s, p) / 10) * 10;
+    if (!sizes.length || s - sizes[sizes.length - 1] >= 15) sizes.push(s);
+  }
+  const rows = sizes.map((s) => estimateForSize(a, s)).filter((r) => r?.similar);
+  return rows.length >= 2 ? rows : [];
 }
 
 function roomsKey(r) {
@@ -547,11 +610,16 @@ export function analyzeNeighborhood({
         ? { level: "Orta", tone: "warning" }
         : { level: "Düşük", tone: "danger" };
 
+  const sizePoints = kept.map((l) => ({ m2: l.m2, unit: l.unit }));
+  const bySize = sizeTable({ sizePoints, saleUnit, medianUnit }, kept);
+
   return {
     option,
     mode,
     isRent,
     asOf,
+    sizePoints,
+    bySize,
     ageDays: age,
     manual,
     count: kept.length,

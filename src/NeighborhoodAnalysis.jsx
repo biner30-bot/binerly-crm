@@ -10,9 +10,12 @@ import {
 import {
   analyzeNeighborhood,
   districtOptions,
+  estimateForSize,
   MIN_GROUP,
   NEIGHBORHOOD_SELECTED_KEY,
+  moneyShort,
   neighborhoodOptions,
+  priceRange,
 } from "./neighborhoodStats";
 import { buildNeighborhoodReportHtml } from "./NeighborhoodReport";
 
@@ -29,6 +32,7 @@ const roundPrice = (n) => Math.round(n / 10000) * 10000;
 const roundRent = (n) => Math.round(n / 500) * 500;
 // Kira m² fiyatı birkaç yüz TL - "0 bin" yazmasın.
 const short = (n) => (n >= 10000 ? `${nf(n / 1000)} bin` : nf(n));
+const moneyShortTL = (n) => `${moneyShort(n)} TL`;
 const MODE_KEY = "binerly.neighborhood.mode";
 function readMode() {
   try {
@@ -63,6 +67,14 @@ function Head({ icon, title, children }) {
 }
 
 // Grup satırı: m² fiyatı çubuğu (en yüksek grup tam genişlik) + mahalleye göre fark.
+// Orta yarı aralığı gerçek ilan fiyatlarından gelir (çarpım değil); az ilanda ortanca.
+const groupPrice = (g, rent) =>
+  g.priceLo != null
+    ? priceRange(g.priceLo, g.priceHi, rent)
+    : rent
+      ? `${formatTL(roundRent(g.price))}/ay`
+      : moneyShortTL(g.price);
+
 function GroupRows({ rows, overall, showPrice, rent = false }) {
   const max = Math.max(...rows.map((g) => g.unit));
   return (
@@ -81,11 +93,13 @@ function GroupRows({ rows, overall, showPrice, rent = false }) {
               <span style={{ width: `${(g.unit / max) * 100}%` }} />
             </span>
             <span className="nb-row-val">
-              <b>{fmtUnit(g.unit)}</b>
-              {showPrice && (
-                <small>
-                  {rent ? `${formatTL(roundRent(g.price))}/ay` : formatTL(roundPrice(g.price))}
-                </small>
+              {showPrice ? (
+                <>
+                  <b>{groupPrice(g, rent)}</b>
+                  <small>{fmtUnit(g.unit)}</small>
+                </>
+              ) : (
+                <b>{fmtUnit(g.unit)}</b>
               )}
             </span>
             <span className={`nb-row-diff ${diff >= 0 ? "is-pos" : "is-neg"}`}>
@@ -117,7 +131,14 @@ function whatsappText(a, agentName) {
     ...a.byRooms
       .filter((g) => !g.thin)
       .slice(0, 4)
-      .map((g) => `${g.label}: ortanca ${formatTL(roundPrice(g.price))} (${fmtUnit(g.unit)})`),
+      .map((g) => `${g.label}: ${groupPrice(g, false)} (${fmtUnit(g.unit)})`),
+    ...(a.bySize.length
+      ? [
+          "",
+          "Büyüklüğe göre ilan fiyatı:",
+          ...a.bySize.map((r) => `${nf(r.m2)} m²: ${priceRange(r.lo, r.hi)}`),
+        ]
+      : []),
     ...(a.isDistrict
       ? [
           "",
@@ -149,7 +170,14 @@ function whatsappRentText(a, agentName) {
     ...a.byRooms
       .filter((g) => !g.thin)
       .slice(0, 4)
-      .map((g) => `${g.label}: ortanca ${formatTL(roundRent(g.price))}/ay`),
+      .map((g) => `${g.label}: ${groupPrice(g, true)}`),
+    ...(a.bySize.length
+      ? [
+          "",
+          "Büyüklüğe göre aylık kira:",
+          ...a.bySize.map((r) => `${nf(r.m2)} m²: ${priceRange(r.lo, r.hi, true)}`),
+        ]
+      : []),
     ...(a.isDistrict
       ? [
           "",
@@ -575,6 +603,79 @@ export function NeighborhoodAnalysisTab({
 const daysSince = (d) =>
   d ? Math.floor((Date.now() - new Date(`${String(d).slice(0, 10)}T00:00:00`)) / 86400000) : 0;
 
+function SizeSection({ a }) {
+  const R = a.isRent;
+  const [m2, setM2] = useState("");
+  const est = estimateForSize(a, m2);
+  const money = (n) => (R ? `${formatTL(roundRent(n))}/ay` : `${moneyShortTL(n)}`);
+  return (
+    <div style={box}>
+      <Head icon="ti-calculator" title="Büyüklüğe göre fiyat" />
+      {a.bySize.length > 0 && (
+        <div className="nb-rows">
+          {a.bySize.map((r) => (
+            <div key={r.m2} className="nb-row nb-port">
+              <span className="nb-row-label">
+                <b>{nf(r.m2)} m²</b>
+                <small>{r.count} benzer ilan</small>
+              </span>
+              <span className="nb-row-val">
+                <b>{priceRange(r.lo, r.hi, R)}</b>
+                <small>
+                  ortanca {money(r.mid)}
+                  {r.sale ? ` · tahmini satış ${moneyShortTL(r.sale)}` : ""}
+                </small>
+              </span>
+              <span />
+            </div>
+          ))}
+        </div>
+      )}
+      <div
+        style={{
+          display: "flex",
+          gap: 10,
+          alignItems: "center",
+          flexWrap: "wrap",
+          marginTop: a.bySize.length ? 12 : 0,
+        }}
+      >
+        <label htmlFor="nb-size-m2" style={{ fontSize: 13, fontWeight: 600 }}>
+          Evin brüt m²'si
+        </label>
+        <input
+          id="nb-size-m2"
+          type="number"
+          inputMode="numeric"
+          min={20}
+          value={m2}
+          placeholder="örn. 120"
+          onChange={(e) => setM2(e.target.value)}
+          style={{ width: 110 }}
+        />
+        {est && (
+          <span style={{ fontSize: 13 }}>
+            İlanlarda <b>{priceRange(est.lo, est.hi, R)}</b> (ortanca {money(est.mid)})
+            {est.sale ? (
+              <>
+                {" "}
+                · pazarlık sonrası tahmini satış <b>{moneyShortTL(est.sale)}</b>
+              </>
+            ) : null}
+          </span>
+        )}
+      </div>
+      <p className="nb-note">
+        Aralık, ilanların orta yarısıdır.{" "}
+        {est && !est.similar
+          ? `${nf(est.m2)} m² civarında yeterli ilan yok - en yakın büyüklükteki ${est.count} ilandan (${nf(est.nearFrom)}-${nf(est.nearTo)} m²) hesaplandı, daha az kesin.`
+          : `Benzer büyüklükteki (-%20/+%25) ilanların m² ${R ? "kirasından" : "fiyatından"} hesaplanır; büyük evin m² ${R ? "kirası" : "fiyatı"} düştüğü için genel ortancayla çarpmaktan daha doğrudur.`}{" "}
+        Tek bir evin değeri için o eve özel piyasa analizi yapın.
+      </p>
+    </div>
+  );
+}
+
 function Analysis({ a, agent, onReport, onUpdate, onSwitchMode }) {
   const R = a.isRent;
   const o = a.option;
@@ -802,6 +903,8 @@ function Analysis({ a, agent, onReport, onUpdate, onSwitchMode }) {
           </>
         )}
       </div>
+
+      {hasSale && a.sizePoints.length >= MIN_GROUP && <SizeSection a={a} />}
 
       {hasSale && a.isDistrict && a.byNeighborhood.length > 0 && (
         <div style={box}>

@@ -5,6 +5,7 @@
 import { formatTL } from "./shared";
 import { kfeChart } from "./ValuationReport";
 import { officeNameWithoutAgent } from "./realEstate";
+import { moneyShort, priceRange } from "./neighborhoodStats";
 
 const esc = (s) =>
   String(s ?? "")
@@ -61,6 +62,18 @@ function trendSvg(points) {
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" xmlns="http://www.w3.org/2000/svg"><polygon points="${x(0)},${H - pad.b} ${line} ${x(last)},${H - pad.b}" fill="#dbeafe"/><polyline points="${line}" fill="none" stroke="#1d4ed8" stroke-width="2.5"/>${points.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.medianM2)}" r="3" fill="#fff" stroke="#1d4ed8" stroke-width="2"/>`).join("")}${label(0)}${label(last)}</svg>`;
 }
 
+function sizeTable(rows, rent, hasSale) {
+  if (!rows.length) return "";
+  const money = (n) => (rent ? `${formatTL(Math.round(n / 500) * 500)}/ay` : `${moneyShort(n)} TL`);
+  const body = rows
+    .map(
+      (r) =>
+        `<tr><td>${nf(r.m2)} m²</td><td class="num"><b>${esc(priceRange(r.lo, r.hi, rent))}</b></td><td class="num">${esc(money(r.mid))}</td>${hasSale ? `<td class="num">${r.sale ? esc(`${moneyShort(r.sale)} TL`) : ""}</td>` : ""}<td class="num">${r.count}</td></tr>`,
+    )
+    .join("");
+  return `<div class="band">Evinizin büyüklüğüne göre</div><table class="list"><thead><tr><th>Büyüklük</th><th class="num">${rent ? "İlanlardaki kira" : "İlan fiyatı"}</th><th class="num">Ortanca</th>${hasSale ? '<th class="num">Tahmini satış</th>' : ""}<th class="num">Benzer ilan</th></tr></thead><tbody>${body}</tbody></table><p class="note">Bölgede en sık görülen büyüklükler. Aralık, benzer büyüklükteki (-%20/+%25) ilanların orta yarısıdır; büyük evin m² ${rent ? "kirası" : "fiyatı"} düştüğü için m² ortancasıyla çarpmaktan daha doğrudur.${hasSale ? " Tahmini satış, ortancadan pazarlık payı düşülerek bulunur." : ""} Tek bir evin değeri için o eve özel analiz gerekir.</p>`;
+}
+
 function groupTable(
   title,
   rows,
@@ -71,10 +84,10 @@ function groupTable(
   const body = rows
     .map((g) => {
       const diff = overall ? (g.unit / overall - 1) * 100 : null;
-      return `<tr${g.thin ? ' class="thin"' : ""}><td>${esc(g.label)}</td><td class="num">${g.count}</td><td class="num">${unit(g.unit)}</td>${showPrice ? `<td class="num">${esc(rent ? `${formatTL(Math.round(g.price / 500) * 500)}/ay` : formatTL(Math.round(g.price / 10000) * 10000))}</td><td class="num">${nf(g.m2)} m²</td>` : ""}<td class="num ${diff > 0 ? "up" : "down"}">${diff == null ? "" : `${diff > 0 ? "+" : ""}${dec(diff, 0)}%`}</td></tr>`;
+      return `<tr${g.thin ? ' class="thin"' : ""}><td>${esc(g.label)}</td><td class="num">${g.count}</td><td class="num">${unit(g.unit)}</td>${showPrice ? `<td class="num">${esc(g.priceLo != null ? priceRange(g.priceLo, g.priceHi, rent) : rent ? `${formatTL(Math.round(g.price / 500) * 500)}/ay` : formatTL(Math.round(g.price / 10000) * 10000))}</td><td class="num">${nf(g.m2)} m²</td>` : ""}<td class="num ${diff > 0 ? "up" : "down"}">${diff == null ? "" : `${diff > 0 ? "+" : ""}${dec(diff, 0)}%`}</td></tr>`;
     })
     .join("");
-  return `<div class="band">${esc(title)}</div><table class="list"><thead><tr><th></th><th class="num">İlan</th><th class="num">${rent ? "Ortanca m² kirası" : "Ortanca m² fiyatı"}</th>${showPrice ? `<th class="num">${rent ? "Ortanca aylık kira" : "Ortanca ilan fiyatı"}</th><th class="num">Ortanca alan</th>` : ""}<th class="num">${esc(diffHead)}</th></tr></thead><tbody>${body}</tbody></table>`;
+  return `<div class="band">${esc(title)}</div><table class="list"><thead><tr><th></th><th class="num">İlan</th><th class="num">${rent ? "Ortanca m² kirası" : "Ortanca m² fiyatı"}</th>${showPrice ? `<th class="num">${rent ? "Tipik aylık kira" : "Tipik ilan fiyatı"}</th><th class="num">Ortanca alan</th>` : ""}<th class="num">${esc(diffHead)}</th></tr></thead><tbody>${body}</tbody></table>`;
 }
 
 export function buildNeighborhoodReportHtml({
@@ -223,6 +236,7 @@ ${a.saleUnit ? `<div class="card"><div class="l">Tahmini satış m² fiyatı</di
 ${a.q1 && a.q3 ? `<div class="card"><div class="l">İlanların orta yarısı</div><div class="v">${nf(a.q1)} - ${nf(a.q3)}</div><div class="s">TL/m²</div></div>` : ""}
 ${!R && a.medianM2 ? `<div class="card"><div class="l">Tipik ilan</div><div class="v">${nf(a.medianM2)} m²</div><div class="s">${a.medianPrice ? `ortanca ${esc(formatTL(Math.round(a.medianPrice / 10000) * 10000))}` : ""}</div></div>` : ""}
 </div>
+${sizeTable(a.bySize || [], R, !R && !!a.saleUnit)}
 ${agentCard}
 ${isDistrict ? `<div class="note">Rapordaki mahalleler (${nbRows.length}): ${esc(nbRows.map((g) => g.label).join(", "))}. Tarih, verisi en eski mahallenin tarihidir.</div>` : ""}
 <div class="note">Rapor tarihi ${esc(today)}. ${R ? "İlandaki kiralar ev sahibinin istediği kiradır, anlaşılan kira değildir. Kira m² fiyatı aylık kiranın brüt alana bölünmesiyle bulunur." : "İlan fiyatları istenen fiyattır, gerçekleşen satış fiyatı değildir; tahmini satış fiyatı ilan fiyatından pazarlık payı düşülerek bulunur."}</div>
@@ -245,7 +259,7 @@ ${a.histogram.length ? `<div class="band">${R ? "m² kiralarının dağılımı"
 ${groupTable("Oda sayısına göre", a.byRooms, a.medianUnit, tOpt)}
 ${groupTable("Bina yaşına göre", a.byAge, a.medianUnit, { ...tOpt, showPrice: false })}
 ${groupTable("Daire büyüklüğüne göre", a.byArea, a.medianUnit, { ...tOpt, showPrice: false })}
-<p class="note">Soluk satırlar 3 ilandan azdır, ortancası tek tük ilana dayanır. "${diffHead}" sütunu grubun ${R ? "m² kirasının" : "m² fiyatının"} ${area} ortancasından farkıdır.${a.byAge.some((g) => g.mixAdjusted) ? " Bina yaşı tablosu oda tipine göre düzeltilmiştir: küçük dairelerin m² fiyatı yüksek olduğundan, 1+1 ağırlıklı bir yaş grubu aksi halde olduğundan pahalı görünürdü." : ""}</p>
+<p class="note">Soluk satırlar 3 ilandan azdır, ortancası tek tük ilana dayanır. Fiyat aralığı o gruptaki ilanların orta yarısıdır. "${diffHead}" sütunu grubun ${R ? "m² kirasının" : "m² fiyatının"} ${area} ortancasından farkıdır.${a.byAge.some((g) => g.mixAdjusted) ? " Bina yaşı tablosu oda tipine göre düzeltilmiştir: küçük dairelerin m² fiyatı yüksek olduğundan, 1+1 ağırlıklı bir yaş grubu aksi halde olduğundan pahalı görünürdü." : ""}</p>
 ${footer(2 + nbPage)}
 </section>
 ${
