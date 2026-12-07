@@ -4,6 +4,7 @@
 // bize ait, yalnızca elimizde gerçekten olan veriler gösterilir (demografi/seçim
 // gibi verimiz olmayan bölümler uydurulmaz).
 import { formatTL } from "./shared";
+import { BRAND_FOOT_CSS, brandFooter } from "./reportBrand";
 import { isValidLocation, mapsUrl, streetViewUrl } from "./geo";
 import { ageStats, kfeSeriesForCity } from "./priceEstimate";
 import { officeNameWithoutAgent } from "./realEstate";
@@ -160,14 +161,6 @@ export function buildValuationReportHtml({
   const location = [subject.neighborhood, subject.district, subject.city]
     .filter(Boolean)
     .join(", ");
-  const contact = [
-    agent?.name,
-    agent?.phone || companySettings?.phone,
-    agent?.email || companySettings?.email,
-  ]
-    .filter(Boolean)
-    .map(esc)
-    .join(" · ");
   const licenseNo = companySettings?.realEstateSettings?.licenseNo || "";
   const agentPhone = agent?.phone || companySettings?.phone || "";
   const agentEmail = agent?.email || companySettings?.email || "";
@@ -178,7 +171,13 @@ export function buildValuationReportHtml({
       : "";
   let totalPages = 3;
   const footer = (n) =>
-    `<div class="foot"><span>${contact}${office ? ` · ${esc(office)}` : ""}</span><span>Sayfa ${n}/__TOTAL__</span></div>`;
+    brandFooter({
+      name: esc(agent?.name || office),
+      lines: [esc(agentPhone), esc(agentEmail), agent?.name && office ? esc(office) : ""],
+      showAgent: n !== 1,
+      page: n,
+      total: "__TOTAL__",
+    });
   const features = featureRows(subject, result, property);
   const half = Math.ceil(features.length / 2);
   const featTable = (rows) =>
@@ -389,10 +388,10 @@ export function buildValuationReportHtml({
   const html = `<!doctype html><html lang="tr"><head><meta charset="utf-8"/>
 <title>Piyasa Değer Raporu - ${esc(location)}</title>
 <style>
-@page{size:A4;margin:0}
+@page{size:A4;margin:0}${BRAND_FOOT_CSS}
 *{box-sizing:border-box}
 body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#111827;font-size:11.5px;line-height:1.45;background:#e5e7eb}
-.page{width:210mm;min-height:297mm;padding:16mm 15mm 22mm;margin:0 auto 8mm;background:#fff;position:relative;page-break-after:always}
+.page{width:210mm;min-height:297mm;padding:16mm 15mm 24mm;margin:0 auto 8mm;background:#fff;position:relative;page-break-after:always}
 .page:last-child{page-break-after:auto}
 @media print{body{background:#fff}.page{margin:0;box-shadow:none}}
 .band{background:#1e3a8a;color:#fff;padding:5px 10px;border-radius:4px;font-size:12.5px;font-weight:700;margin:14px 0 8px}

@@ -3,6 +3,7 @@
 // adayına verilir: karşı ofis adı, ilan numarası, tek tek gerçek satış fiyatı
 // gibi başkasına ait bilgi yazılmaz (gerçek satışlar sadece 3+ işlemin ortancası).
 import { formatTL } from "./shared";
+import { BRAND_FOOT_CSS, brandFooter } from "./reportBrand";
 import { kfeChart } from "./ValuationReport";
 import { officeNameWithoutAgent } from "./realEstate";
 import { moneyShort, priceRange } from "./neighborhoodStats";
@@ -114,7 +115,6 @@ export function buildNeighborhoodReportHtml({
   const office = officeNameWithoutAgent(companySettings?.companyName, agent?.name);
   const agentPhone = agent?.phone || companySettings?.phone || "";
   const agentEmail = agent?.email || companySettings?.email || "";
-  const contact = [agent?.name, agentPhone, agentEmail].filter(Boolean).map(esc).join(" · ");
   const licenseNo = companySettings?.realEstateSettings?.licenseNo || "";
   const today = new Date().toLocaleDateString("tr-TR");
   const agentCard =
@@ -183,15 +183,21 @@ export function buildNeighborhoodReportHtml({
   const totalPages = (page4 ? 4 : page3 ? 3 : 2) + nbPage;
   const yields = nbRows.filter((g) => g.yieldPct);
   const footer = (n) =>
-    `<div class="foot"><span>${contact}${office ? ` · ${esc(office)}` : ""}</span><span>Sayfa ${n}/${totalPages}</span></div>`;
+    brandFooter({
+      name: esc(agent?.name || office),
+      lines: [esc(agentPhone), esc(agentEmail), agent?.name && office ? esc(office) : ""],
+      showAgent: n !== 1,
+      page: n,
+      total: totalPages,
+    });
 
   return `<!doctype html><html lang="tr"><head><meta charset="utf-8"/>
 <title>${reportTitle} - ${esc(place)}</title>
 <style>
-@page{size:A4;margin:0}
+@page{size:A4;margin:0}${BRAND_FOOT_CSS}
 *{box-sizing:border-box}
 body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#111827;font-size:11.5px;line-height:1.45;background:#e5e7eb}
-.page{width:210mm;min-height:297mm;padding:16mm 15mm 22mm;margin:0 auto 8mm;background:#fff;position:relative;page-break-after:always}
+.page{width:210mm;min-height:297mm;padding:16mm 15mm 24mm;margin:0 auto 8mm;background:#fff;position:relative;page-break-after:always}
 .page:last-child{page-break-after:auto}
 @media print{body{background:#fff}.page{margin:0;box-shadow:none}}
 .band{background:#1e3a8a;color:#fff;padding:5px 10px;border-radius:4px;font-size:12.5px;font-weight:700;margin:14px 0 8px}
