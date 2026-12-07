@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { ConfirmDialog, InfoTip, WhatsAppIcon, formatTL, toWhatsAppNumber } from "./shared";
-import { officeNameWithoutAgent } from "./realEstate";
+import { ConfirmDialog, InfoTip, formatTL } from "./shared";
 import {
   AGE_BANDS,
   REGION_STALE_DAYS,
@@ -137,64 +136,33 @@ function prospectInsight(p, regionPrices, marketIndex, companySettings) {
   return { days, drop, firstPrice, market, score };
 }
 
-// --- FSBO takibi ---------------------------------------------------------
-// Sahibinden satan ev sahibi genelde ilk aramada "hayır" der; yetki çoğunlukla
-// birkaç temas sonra gelir. Bu yüzden her temasın sonucu kaydedilir ve sonraki
-// temas günü sonuca göre önerilir - danışman kimi ne zaman arayacağını
-// hatırlamak zorunda kalmaz.
+// --- Arama defteri -------------------------------------------------------
+// Kullanıcı kararı (7 Ara): FSBO = ilan sahiplerini aramak ve ne konuşulduğunu
+// tarihiyle not etmek; sonraki arama varsayılan 1 hafta sonra. Sonuç/ret
+// sınıflandırması ve yönlendirme bilinçli olarak yok.
 
-export const CONTACT_KINDS = [
-  { id: "arama", label: "Arama", icon: "ti-phone" },
-  { id: "whatsapp", label: "WhatsApp", icon: "ti-brand-whatsapp" },
-  { id: "yuz_yuze", label: "Yüz yüze", icon: "ti-users" },
-];
-
-// status: temastan sonra adayın en az hangi aşamada olacağı (geri düşürmez).
-// Kullanıcı kararı (7 Ara): "istemiyor" kapanış değil - nedeni sorulur, aralık
-// açılarak tekrar aranır, bağ kurulur; hakaret yoksa 4-5 retten sonra bırakılır.
-export const CONTACT_OUTCOMES = [
-  { id: "ulasilamadi", label: "Açmadı / ulaşılamadı", days: 2, status: "arandi" },
-  { id: "mesaj", label: "Mesaj gönderildi", days: 3, status: "arandi" },
-  { id: "randevu", label: "Randevu verdi - evi göreceğim", days: 2, status: "gorusuldu" },
-  { id: "dusunecek", label: "Konuştuk, düşünecek", days: 7, status: "gorusuldu" },
-  { id: "istemiyor", label: "İstemiyor", days: 10, status: "gorusuldu" },
-  { id: "hakaret", label: "Hakaret etti / aranmasın", days: null, status: "istemiyor" },
-  { id: "yetki", label: "Yetki alındı", days: null, status: "yetki_alindi" },
-  // Eski kayıtlar için (artık seçilmez): ikisi de bir ret sayılır.
-  { id: "kendisi", label: "Şimdilik kendisi satacak", legacy: true },
-  { id: "komisyon", label: "Komisyon itirazı", legacy: true },
-];
-const REFUSAL_IDS = ["istemiyor", "kendisi", "komisyon"];
-export const REFUSAL_REASONS = [
-  "Kendisi satacak",
-  "Komisyon vermek istemiyor",
-  "Tanıdık emlakçısı var",
-  "Acelesi yok",
-  "Emlakçılarla kötü deneyim",
-  "Fiyatı yüksek tutmak istiyor",
-  "Söylemedi",
-];
-// Her retten sonra aralık açılır - darlamadan.
-const REFUSAL_GAPS = [10, 14, 21, 30];
-export const MAX_REFUSALS = 5;
-const STAGE_ORDER = ["yeni", "aranacak", "arandi", "gorusuldu"];
+export const DEFAULT_CALL_GAP = 7;
 const NEXT_CHOICES = [
   { days: 1, label: "Yarın" },
-  { days: 2, label: "2 gün" },
   { days: 3, label: "3 gün" },
   { days: 7, label: "1 hafta" },
-  { days: 10, label: "10 gün" },
   { days: 14, label: "2 hafta" },
-  { days: 21, label: "3 hafta" },
   { days: 30, label: "1 ay" },
 ];
-
-export function refusalCount(p) {
-  return (p.contacts || []).filter((c) => REFUSAL_IDS.includes(c.outcome)).length;
-}
-export function refusalGap(n) {
-  return REFUSAL_GAPS[Math.min(n, REFUSAL_GAPS.length) - 1];
-}
+// Önceki sürümün sonuç kayıtları - eski notlar okunabilsin diye.
+const LEGACY_OUTCOMES = {
+  ulasilamadi: "Açmadı",
+  mesaj: "Mesaj gönderildi",
+  randevu: "Randevu verdi",
+  dusunecek: "Düşünecek",
+  istemiyor: "İstemiyor",
+  hakaret: "Aranmasın",
+  yetki: "Yetki alındı",
+  kendisi: "Kendisi satacak",
+  komisyon: "Komisyon itirazı",
+};
+const contactText = (c) =>
+  [LEGACY_OUTCOMES[c.outcome], c.reason, c.note].filter(Boolean).join(" - ");
 
 export function addDaysIso(iso, n) {
   const d = new Date(`${iso}T00:00:00Z`);
@@ -207,6 +175,8 @@ const fmtDay = (iso) =>
     month: "short",
     timeZone: "UTC",
   });
+const fmtAt = (at) =>
+  new Date(at).toLocaleDateString("tr-TR", { day: "numeric", month: "short", year: "numeric" });
 
 // Takip günü gelmiş açık adaylar. "Aranacak" işaretli ama günü olmayan eski
 // kayıtlar da bugün sayılır (önceki sürümde arama görevi açılınca bu duruma
@@ -221,130 +191,13 @@ export function prospectDue(p, today = todayIso()) {
   return p.status === "aranacak" ? "bugun" : null;
 }
 
-// nextDays: gün sayısı; 0 = takip yok; -1 = bırak (istemiyor olarak kapat).
-export function applyContact(
-  p,
-  { kind, outcome, note, nextDays, reason, topic },
-  today = todayIso(),
-) {
-  const o = CONTACT_OUTCOMES.find((x) => x.id === outcome);
-  const contacts = [
-    ...(p.contacts || []),
-    {
-      at: new Date().toISOString(),
-      kind,
-      outcome,
-      ...(note ? { note } : {}),
-      ...(reason ? { reason } : {}),
-      ...(topic ? { topic } : {}),
-    },
-  ];
-  let status = p.status;
-  if (
-    o?.status &&
-    (CLOSED.includes(o.status) || STAGE_ORDER.indexOf(o.status) > STAGE_ORDER.indexOf(p.status))
-  )
-    status = o.status;
-  if (outcome === "istemiyor" && (nextDays === -1 || refusalCount(p) + 1 >= MAX_REFUSALS))
-    status = "istemiyor";
-  const closed = CLOSED.includes(status);
+// nextContact: tarih ya da null (takip yok).
+export function addCallNote(p, { note, nextContact }) {
   return {
-    contacts,
-    status,
-    nextContact: closed || !(nextDays > 0) ? null : addDaysIso(today, nextDays),
+    contacts: [...(p.contacts || []), { at: new Date().toISOString(), kind: "arama", note }],
+    status: ["yeni", "aranacak"].includes(p.status) ? "arandi" : p.status,
+    nextContact: nextContact || null,
   };
-}
-
-function lastContact(p) {
-  const c = p.contacts || [];
-  return c.length ? c[c.length - 1] : null;
-}
-function unansweredStreak(p) {
-  let n = 0;
-  for (const c of [...(p.contacts || [])].reverse()) {
-    if (c.outcome !== "ulasilamadi") break;
-    n += 1;
-  }
-  return n;
-}
-// Son temastan sonra fiyat düşürdüyse sahibin motivasyonu artmıştır.
-function droppedSinceLastContact(p) {
-  const last = lastContact(p);
-  if (!last) return false;
-  const lastDay = last.at.slice(0, 10);
-  const hist = p.priceHistory || [];
-  const before = [...hist].reverse().find((h) => h.date <= lastDay);
-  return hist.some((h) => h.date > lastDay && before && h.price < before.price);
-}
-
-export function nextStepFor(p) {
-  if (p.status === "yetki_alindi")
-    return p.propertyId
-      ? null
-      : {
-          title: "Portföye ekleyin",
-          text: "Yetki alındı - portföy kartını açın, ilan bilgileri hazır gelir.",
-        };
-  if (CLOSED.includes(p.status)) return null;
-  const { days, drop } = p.insight || {};
-  const last = lastContact(p);
-  const topic = last?.topic ? `Önce sorun: "${last.topic}". ` : "";
-  if (droppedSinceLastContact(p))
-    return {
-      title: "Bugün arayın - fiyat düştü",
-      text: `${topic}Son görüşmenizden sonra fiyatını düşürdü; satma isteği artmış olabilir. Evi görmek için randevu isteyin.`,
-      urgent: true,
-    };
-  if (!last) {
-    const hook =
-      drop > 0.005
-        ? 'Fiyatını düşürmüş - "evi görüp bölgedeki benzerleriyle karşılaştıralım" diyerek randevu isteyin.'
-        : days >= 60
-          ? `${days} gündür yayında - "Bu sürede gezmeye gelen oldu mu?" diye sorun.`
-          : "Yeni ilan - sahibi henüz kendi başına denemek isteyebilir, baskı yapmayın.";
-    return {
-      title: "İlk temas - amaç randevu",
-      text: `Kendinizi tanıtın, soru sorun ve evi görmek için randevu isteyin. Fiyat sorulursa evi görmeden fiyat verilmez. ${hook} Açmazsa WhatsApp'tan tanıtım mesajı bırakın.`,
-    };
-  }
-  const streak = unansweredStreak(p);
-  if (streak >= 3)
-    return {
-      title: `${streak} kez ulaşılamadı`,
-      text: "İki hafta ara verin, o sırada ilanı yapıştırmayla takip edin. Fiyat düşerse ya da ilan kalkarsa yeniden deneyin.",
-    };
-  if (REFUSAL_IDS.includes(last.outcome)) {
-    const n = refusalCount(p);
-    const reason = last.reason && last.reason !== "Söylemedi" ? last.reason : null;
-    return {
-      title: `${n}. ret sonrası - bağ kurun`,
-      text: `${topic || "Önce hal hatır sorun, ev konusuna hemen girmeyin. "}Sohbet ısındıktan sonra evle ilgili süreci sorun: kaç kişi aradı, gezen oldu mu, pazarlık nasıl gidiyor? ${reason ? `Geçen sefer nedeni: "${reason}".` : "Geçen sefer nedenini söylemedi - nazikçe öğrenmeye çalışın."} Israr etmeyin, amaç evi görmek için randevu.${n >= MAX_REFUSALS - 1 ? ` Bir ret daha gelirse bırakın (${MAX_REFUSALS}. ret).` : ""}`,
-    };
-  }
-  switch (last.outcome) {
-    case "ulasilamadi":
-      return {
-        title: "Tekrar deneyin",
-        text: `${topic}Farklı bir saatte arayın (akşam 18-20 arası genelde daha iyi). İkinci kez de açmazsa kısa bir WhatsApp mesajı bırakın.`,
-      };
-    case "mesaj":
-      return {
-        title: "Mesajın arkasından",
-        text: `${topic}Okundu mu bakın; 2-3 gün içinde cevap yoksa bir kez arayın. Mesajı tekrar atmayın.`,
-      };
-    case "dusunecek":
-      return {
-        title: "Randevuya dönün",
-        text: `${topic}Hal hatır sorduktan sonra tekrar randevu isteyin: "15 dakika uğrayıp evi göreyim, sonra siz karar verin."`,
-      };
-    case "randevu":
-      return {
-        title: "Evi görmeye hazırlanın",
-        text: `${topic}Evi gezerken not alın ve fotoğraf çekin; tapu, aidat, iskân gibi bilgileri sorun. Fiyatı evi gördükten sonra Piyasa Analizi ile hazırlayıp konuşun. Yetki sözleşmesini yanınıza alın.`,
-      };
-    default:
-      return topic ? { title: "Bağ kurun", text: `${topic}Sonra evle ilgili sürece geçin.` } : null;
-  }
 }
 
 const FIRST_CALL_STEPS = [
@@ -396,62 +249,11 @@ export function prospectSubject(p) {
   };
 }
 
-function listingSummary(p) {
-  return [p.neighborhood, p.rooms, p.m2 && `${p.m2} m²`].filter(Boolean).join(" ") || p.title;
-}
-
-export function prospectMessages(p, { agentName, agentPhone, companyName }) {
-  // Cinsiyet isimden tahmin edilmez - "Bey/Hanım" yerine tam ad.
-  const hi = `Merhaba${p.ownerName ? ` ${p.ownerName.trim()}` : ""},`;
-  const kira = p.transactionType === "kiralik";
-  const sum = listingSummary(p);
-  const sign = [
-    [agentName, officeNameWithoutAgent(companyName, agentName)].filter(Boolean).join(" - "),
-    agentPhone,
-  ]
-    .filter(Boolean)
-    .join("\n");
-  const end = sign ? `\n\n${sign}` : "";
-  const { days, drop } = p.insight || {};
-  const list = [
-    {
-      id: "ilk",
-      label: "İlk tanışma",
-      text: `${hi} Sahibinden'deki ${sum} ilanınızı gördüm. ${p.neighborhood || "Bu"} bölgesinde çalışan bir gayrimenkul danışmanıyım. ${kira ? "Kiralama" : "Satış"} sürecinizde yardımcı olabilmek için evinizi görmek isterim - uygun olduğunuz bir gün 15 dakikalığına uğrayabilir miyim?${end}`,
-    },
-    {
-      id: "ulasilamadi",
-      label: "Ulaşamadım",
-      text: `${hi} ${sum} ilanınız için aramıştım, ulaşamadım. Müsait olduğunuz bir saati yazarsanız ben ararım.${end}`,
-    },
-  ];
-  if (drop > 0.005)
-    list.push({
-      id: "fiyat",
-      label: "Fiyat düştü",
-      text: `${hi} ${sum} ilanınızda fiyatı güncellediğinizi gördüm. Evinizi bir görüp bölgedeki benzer ilanlarla birlikte değerlendirmek isterim - doğru konumlanan ev, art arda indirimden daha hızlı sonuç verir. Uygun olduğunuz bir gün uğrayabilir miyim?${end}`,
-    });
-  if (days >= 45)
-    list.push({
-      id: "uzun",
-      label: "Uzun süredir yayında",
-      text: `${hi} ${sum} ilanınız ${days} gündür yayında. Bu sürede ev sahiplerinin en sık yaşadığı sorunlar ilgisiz aramalar, pazarlıkta zorlanma ve ilanın listede alta düşmesi oluyor. Evinizi görüp size nasıl bir ${kira ? "kiralama" : "satış"} planı yapabileceğimi anlatmak isterim, 15 dakikanızı alır.${end}`,
-    });
-  list.push({
-    id: "rapor",
-    label: "Piyasa raporu (evi gördükten sonra)",
-    hint: "Raporu Piyasa Analizi'nden PDF alıp mesaja ekleyin.",
-    text: `${hi} evinizi gördükten sonra konuştuğumuz gibi ${sum} için hazırladığım piyasa değeri raporunu gönderiyorum. Bölgedeki benzer ilanlar ve fiyat aralığı raporda. Sorularınız için buradayım.${end}`,
-  });
-  return list;
-}
-
 export function ProspectsTab({
   prospects,
   regionPrices,
   marketIndex,
   companySettings,
-  agent,
   onMerge,
   onUpdate,
   onDelete,
@@ -555,8 +357,8 @@ export function ProspectsTab({
     <div>
       <h2 style={{ fontSize: 20, margin: "0 0 4px" }}>FSBO Takip</h2>
       <p style={{ fontSize: 13, color: "var(--text-muted)", margin: "0 0 12px" }}>
-        Evini Sahibinden'de aracısız satan/kiralayanlar. Her temasın sonucunu kaydedin, sonraki
-        arama günü kendiliğinden gelir. Liste sadece size görünür.
+        Evini Sahibinden'de aracısız satan/kiralayanlar. Arayın, ne konuştuğunuzu not edin; sonraki
+        arama 1 hafta sonrasına düşer. Liste sadece size görünür.
       </p>
 
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
@@ -664,8 +466,6 @@ export function ProspectsTab({
             key={p.id}
             p={p}
             today={today}
-            agent={agent}
-            companyName={companySettings?.companyName}
             onUpdate={onUpdate}
             onCreateProperty={onCreateProperty}
             onAnalyze={onAnalyze}
@@ -678,7 +478,7 @@ export function ProspectsTab({
       {confirmDel && (
         <ConfirmDialog
           title="Aday silinsin mi?"
-          message={`"${confirmDel.title}" listeden kalıcı olarak silinir (temas geçmişi ve iletişim bilgisi dahil). Aynı ilanı tekrar yapıştırırsanız yeni aday olarak gelir.`}
+          message={`"${confirmDel.title}" listeden kalıcı olarak silinir (arama notları ve iletişim bilgisi dahil). Aynı ilanı tekrar yapıştırırsanız yeni aday olarak gelir.`}
           onConfirm={async () => {
             const p = confirmDel;
             setConfirmDel(null);
@@ -718,36 +518,26 @@ const toneStyle = {
   muted: { background: "var(--surface-1)", color: "var(--text-muted)" },
 };
 
-function ProspectRow({
-  p,
-  today,
-  agent,
-  companyName,
-  onUpdate,
-  onCreateProperty,
-  onAnalyze,
-  notify,
-  onDelete,
-}) {
+function ProspectRow({ p, today, onUpdate, onCreateProperty, onAnalyze, notify, onDelete }) {
   const [note, setNote] = useState(p.note || "");
   const [ownerName, setOwnerName] = useState(p.ownerName || "");
   const [ownerPhone, setOwnerPhone] = useState(p.ownerPhone || "");
   const [panel, setPanel] = useState(null);
+  const [showAll, setShowAll] = useState(false);
   const { days, drop, firstPrice, market } = p.insight;
   const status = PROSPECT_STATUSES.find((s) => s.id === p.status) || PROSPECT_STATUSES[0];
   const lastSeenDays = daysBetween(p.lastSeen);
-  const contacts = p.contacts || [];
-  const last = contacts[contacts.length - 1];
-  const step = nextStepFor(p);
+  const notes = [...(p.contacts || [])].reverse();
+  const shown = showAll ? notes : notes.slice(0, 3);
   const tel = (p.ownerPhone || "").replace(/[^\d+]/g, "");
   const tags = [];
   if (p.due === "gecikti")
-    tags.push({ text: `Takip gecikti (${fmtDay(p.nextContact)})`, tone: "danger" });
+    tags.push({ text: `Arama gecikti (${fmtDay(p.nextContact)})`, tone: "danger" });
   else if (p.due === "bugun") tags.push({ text: "Bugün aranacak", tone: "warning" });
   else if (p.nextContact && !CLOSED.includes(p.status))
-    tags.push({ text: `Sonraki temas ${fmtDay(p.nextContact)}`, tone: "muted" });
-  if (days != null && days >= 60) tags.push({ text: `${days} gündür yayında`, tone: "warning" });
-  else if (days != null) tags.push({ text: `${days} gündür yayında`, tone: "muted" });
+    tags.push({ text: `Sonraki arama ${fmtDay(p.nextContact)}`, tone: "muted" });
+  if (days != null)
+    tags.push({ text: `${days} gündür yayında`, tone: days >= 60 ? "warning" : "muted" });
   if (drop > 0.005)
     tags.push({
       text: `Fiyat düştü ${shortTL(firstPrice)} → ${shortTL(p.price)} (%${Math.round(drop * 100)})`,
@@ -761,47 +551,46 @@ function ProspectRow({
   }
   if (lastSeenDays != null && lastSeenDays > 14 && !CLOSED.includes(p.status))
     tags.push({ text: `${lastSeenDays} gündür yapıştırılmadı`, tone: "muted" });
-  const refusals = refusalCount(p);
-  if (refusals > 0 && !CLOSED.includes(p.status))
-    tags.push({
-      text: `${refusals}/${MAX_REFUSALS} ret`,
-      tone: refusals >= MAX_REFUSALS - 1 ? "warning" : "muted",
-    });
 
-  const saveContact = async (entry) => {
-    const patch = applyContact(p, entry, today);
+  const saveNote = async (entry) => {
+    const patch = addCallNote(p, entry);
     const ok = await onUpdate(p.id, patch);
     if (ok === false) return false;
     notify(
       patch.nextContact
-        ? `Kaydedildi - sonraki temas ${fmtDay(patch.nextContact)}.`
-        : patch.status === "istemiyor" && (p.ownerName || p.ownerPhone)
-          ? 'Kaydedildi, aday kapandı. Kayıtlı isim/telefonu "Ayrıntı"dan silmeyi unutmayın.'
-          : "Kaydedildi.",
+        ? `Not kaydedildi - sonraki arama ${fmtDay(patch.nextContact)}.`
+        : "Not kaydedildi.",
       "success",
     );
     setPanel(null);
     return true;
   };
-
-  const sendMessage = async (m) => {
-    const num = toWhatsAppNumber(p.ownerPhone);
-    window.open(
-      `https://wa.me/${num || ""}?text=${encodeURIComponent(m.text)}`,
-      "_blank",
-      "noopener,noreferrer",
-    );
-    // Danışman ayrıca kaydet'e basmasın: gönderim temas sayılır. Daha yakın
-    // bir takip günü zaten varsa ileri atılmaz.
-    const patch = applyContact(
-      p,
-      { kind: "whatsapp", outcome: "mesaj", note: m.label, nextDays: 3 },
-      today,
-    );
-    if (p.nextContact && p.nextContact > today && p.nextContact < patch.nextContact)
-      patch.nextContact = p.nextContact;
-    await onUpdate(p.id, patch);
+  const saveOwner = () => {
+    const patch = {};
+    if (ownerName.trim() !== (p.ownerName || "")) patch.ownerName = ownerName.trim();
+    if (ownerPhone.trim() !== (p.ownerPhone || "")) patch.ownerPhone = ownerPhone.trim();
+    if (Object.keys(patch).length) onUpdate(p.id, patch);
   };
+  const ownerInputs = (
+    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+      <input
+        value={ownerName}
+        onChange={(e) => setOwnerName(e.target.value)}
+        onBlur={saveOwner}
+        placeholder="İlan sahibinin adı"
+        style={{ flex: "1 1 160px", fontSize: 12.5 }}
+      />
+      <input
+        type="tel"
+        value={ownerPhone}
+        onChange={(e) => setOwnerPhone(e.target.value)}
+        onBlur={saveOwner}
+        placeholder="Telefon"
+        style={{ flex: "1 1 140px", fontSize: 12.5 }}
+      />
+      <InfoTip text="Sadece size görünür. Ev sahibi istemediğini söylerse ya da ilan kalkarsa bu bilgileri silin - KVKK gereği amaç bitince saklanmamalı." />
+    </div>
+  );
 
   const iconBtn = { fontSize: 12.5 };
   return (
@@ -817,9 +606,10 @@ function ProspectRow({
               .join(" · ")}
             {p.transactionType === "kiralik" && " · kiralık"}
           </span>
-          {p.ownerName && (
+          {(p.ownerName || p.ownerPhone) && (
             <span style={{ display: "block", fontSize: 12.5, color: "var(--text-secondary)" }}>
-              <i className="ti ti-user" aria-hidden="true" /> {p.ownerName}
+              <i className="ti ti-user" aria-hidden="true" />{" "}
+              {[p.ownerName, p.ownerPhone].filter(Boolean).join(" · ")}
             </span>
           )}
         </span>
@@ -839,28 +629,35 @@ function ProspectRow({
         ))}
       </div>
 
-      {step && (
-        <div
-          style={{
-            fontSize: 12.5,
-            padding: "6px 10px",
-            borderRadius: 6,
-            borderLeft: `3px solid ${step.urgent ? "var(--text-danger)" : "var(--fill-accent)"}`,
-            background: "var(--surface-1)",
-            margin: "0 0 8px",
-          }}
-        >
-          <b>Sıradaki adım: {step.title}.</b> {step.text}
+      {notes.length > 0 && (
+        <div style={{ margin: "0 0 8px", borderLeft: "3px solid var(--border)", paddingLeft: 8 }}>
+          {shown.map((c) => (
+            <div key={c.at} style={{ fontSize: 12.5, padding: "2px 0" }}>
+              <span style={{ color: "var(--text-muted)" }}>{fmtAt(c.at)}:</span>{" "}
+              {contactText(c) || <i style={{ color: "var(--text-muted)" }}>not yok</i>}
+            </div>
+          ))}
+          {notes.length > 3 && (
+            <button
+              type="button"
+
+              style={{
+                fontSize: 12,
+                padding: 0,
+                border: "none",
+                background: "none",
+                color: "var(--text-accent)",
+              }}
+              onClick={() => setShowAll((v) => !v)}
+            >
+              {showAll ? "Daha az göster" : `Tüm notlar (${notes.length})`}
+            </button>
+          )}
         </div>
       )}
-      {last && (
-        <p style={{ fontSize: 12, color: "var(--text-muted)", margin: "0 0 8px" }}>
-          {contacts.length}. temas · son: {fmtDay(last.at.slice(0, 10))}{" "}
-          {CONTACT_KINDS.find((k) => k.id === last.kind)?.label.toLocaleLowerCase("tr")} -{" "}
-          {CONTACT_OUTCOMES.find((o) => o.id === last.outcome)?.label || last.outcome}
-          {last.reason ? `: ${last.reason}` : ""}
-          {last.note ? ` (${last.note})` : ""}
-        </p>
+
+      {!p.ownerPhone && !CLOSED.includes(p.status) && (
+        <div style={{ margin: "0 0 8px" }}>{ownerInputs}</div>
       )}
 
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
@@ -887,16 +684,9 @@ function ProspectRow({
               ? {}
               : { background: "var(--fill-accent)", color: "var(--on-accent)", border: "none" }),
           }}
-          onClick={() => setPanel(panel === "contact" ? null : "contact")}
+          onClick={() => setPanel(panel === "note" ? null : "note")}
         >
-          <i className="ti ti-checklist" aria-hidden="true" /> Temas kaydet
-        </button>
-        <button
-          type="button"
-          style={iconBtn}
-          onClick={() => setPanel(panel === "message" ? null : "message")}
-        >
-          <WhatsAppIcon size={14} /> Mesaj
+          <i className="ti ti-notes" aria-hidden="true" /> Not ekle
         </button>
         {p.transactionType === "satilik" && onAnalyze && (
           <button type="button" style={iconBtn} onClick={() => onAnalyze(p)}>
@@ -923,99 +713,18 @@ function ProspectRow({
         </select>
       </div>
 
-      {panel === "contact" && (
-        <ContactForm p={p} onSave={saveContact} onCancel={() => setPanel(null)} />
-      )}
-
-      {panel === "message" && (
-        <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
-          {!tel && (
-            <p style={{ fontSize: 12, color: "var(--text-muted)", margin: 0 }}>
-              Telefon kayıtlı değil - WhatsApp kişi seçerek açılır. "Ayrıntı"dan telefonu ekleyin.
-            </p>
-          )}
-          {prospectMessages(p, {
-            agentName: agent?.name,
-            agentPhone: agent?.phone,
-            companyName,
-          }).map((m) => (
-            <div
-              key={m.id}
-              style={{ border: "0.5px solid var(--border)", borderRadius: 6, padding: 8 }}
-            >
-              <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-                <b style={{ fontSize: 12.5, flex: 1 }}>{m.label}</b>
-                <button
-                  type="button"
-                  style={{ fontSize: 12 }}
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(m.text);
-                      notify("Mesaj kopyalandı.", "success");
-                    } catch {
-                      notify("Kopyalanamadı - metni elle seçin.");
-                    }
-                  }}
-                >
-                  Kopyala
-                </button>
-                <button type="button" style={{ fontSize: 12 }} onClick={() => sendMessage(m)}>
-                  <WhatsAppIcon size={13} /> Gönder
-                </button>
-              </div>
-              <p
-                style={{
-                  fontSize: 12,
-                  whiteSpace: "pre-wrap",
-                  margin: "6px 0 0",
-                  color: "var(--text-secondary)",
-                }}
-              >
-                {m.text}
-              </p>
-              {m.hint && (
-                <p style={{ fontSize: 11.5, color: "var(--text-muted)", margin: "4px 0 0" }}>
-                  {m.hint}
-                </p>
-              )}
-            </div>
-          ))}
-          <p style={{ fontSize: 11.5, color: "var(--text-muted)", margin: 0 }}>
-            "Gönder"e basınca temas olarak kaydedilir, 3 gün sonra takip önerilir.
-          </p>
-        </div>
+      {panel === "note" && (
+        <NoteForm today={today} onSave={saveNote} onCancel={() => setPanel(null)} />
       )}
 
       {panel === "more" && (
         <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 8 }}>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-            <input
-              value={ownerName}
-              onChange={(e) => setOwnerName(e.target.value)}
-              onBlur={() =>
-                ownerName !== (p.ownerName || "") && onUpdate(p.id, { ownerName: ownerName.trim() })
-              }
-              placeholder="İlan sahibinin adı"
-              style={{ flex: "1 1 160px", fontSize: 12.5 }}
-            />
-            <input
-              type="tel"
-              value={ownerPhone}
-              onChange={(e) => setOwnerPhone(e.target.value)}
-              onBlur={() =>
-                ownerPhone !== (p.ownerPhone || "") &&
-                onUpdate(p.id, { ownerPhone: ownerPhone.trim() })
-              }
-              placeholder="Telefon"
-              style={{ flex: "1 1 140px", fontSize: 12.5 }}
-            />
-            <InfoTip text="Sadece size görünür. Ev sahibi istemediğini söylerse ya da ilan kalkarsa bu bilgileri silin - KVKK gereği amaç bitince saklanmamalı." />
-          </div>
+          {ownerInputs}
           <input
             value={note}
             onChange={(e) => setNote(e.target.value)}
             onBlur={() => note !== (p.note || "") && onUpdate(p.id, { note })}
-            placeholder="Not (ör. 'Cumartesi ara, eşi karar veriyor')"
+            placeholder="Kalıcı not (ör. 'Eşi karar veriyor, akşam arayın')"
             style={{ fontSize: 12.5 }}
           />
           <div
@@ -1027,7 +736,7 @@ function ProspectRow({
               fontSize: 12.5,
             }}
           >
-            <span style={{ color: "var(--text-muted)" }}>Sonraki temas:</span>
+            <span style={{ color: "var(--text-muted)" }}>Sonraki arama:</span>
             <input
               type="date"
               value={p.nextContact || ""}
@@ -1044,24 +753,6 @@ function ProspectRow({
               </button>
             )}
           </div>
-          {contacts.length > 0 && (
-            <div>
-              <p style={{ fontSize: 12.5, fontWeight: 600, margin: "0 0 4px" }}>Temas geçmişi</p>
-              {[...contacts].reverse().map((c) => (
-                <div
-                  key={c.at}
-                  style={{ fontSize: 12, color: "var(--text-secondary)", padding: "2px 0" }}
-                >
-                  {new Date(c.at).toLocaleDateString("tr-TR", { day: "numeric", month: "short" })} ·{" "}
-                  {CONTACT_KINDS.find((k) => k.id === c.kind)?.label} ·{" "}
-                  {CONTACT_OUTCOMES.find((o) => o.id === c.outcome)?.label || c.outcome}
-                  {c.reason ? `: ${c.reason}` : ""}
-                  {c.topic ? ` · sorulacak: ${c.topic}` : ""}
-                  {c.note ? ` - ${c.note}` : ""}
-                </div>
-              ))}
-            </div>
-          )}
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
             <a
               href={listingSearchUrl(p.listingNo)}
@@ -1108,19 +799,10 @@ function ProspectRow({
   );
 }
 
-function ContactForm({ p, onSave, onCancel }) {
-  const [kind, setKind] = useState("arama");
-  const [outcome, setOutcome] = useState(null);
-  const [nextDays, setNextDays] = useState(null);
-  const [customDays, setCustomDays] = useState("");
-  const [reason, setReason] = useState("");
-  const [topic, setTopic] = useState("");
+function NoteForm({ today, onSave, onCancel }) {
   const [note, setNote] = useState("");
+  const [next, setNext] = useState(() => addDaysIso(today, DEFAULT_CALL_GAP));
   const [busy, setBusy] = useState(false);
-  const o = CONTACT_OUTCOMES.find((x) => x.id === outcome);
-  const refusalNo = refusalCount(p) + 1;
-  const lastRefusal = outcome === "istemiyor" && refusalNo >= MAX_REFUSALS;
-  const closing = !o || o.days == null || lastRefusal || nextDays === -1;
   const pick = (active) => ({
     fontSize: 12,
     padding: "4px 10px",
@@ -1129,126 +811,44 @@ function ContactForm({ p, onSave, onCancel }) {
       ? { background: "var(--fill-accent)", color: "var(--on-accent)", border: "none" }
       : {}),
   });
-  const label = { fontSize: 12.5, fontWeight: 600, margin: "0 0 6px" };
-  const row = { display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 };
   return (
     <div style={{ marginTop: 8, padding: 10, borderRadius: 6, background: "var(--surface-1)" }}>
-      <div style={row}>
-        {CONTACT_KINDS.map((k) => (
-          <button
-            key={k.id}
-            type="button"
-            style={pick(kind === k.id)}
-            onClick={() => setKind(k.id)}
-          >
-            <i className={`ti ${k.icon}`} aria-hidden="true" /> {k.label}
-          </button>
-        ))}
-      </div>
-      <p style={label}>Sonuç</p>
-      <div style={row}>
-        {CONTACT_OUTCOMES.filter((x) => !x.legacy).map((x) => (
-          <button
-            key={x.id}
-            type="button"
-            style={pick(outcome === x.id)}
-            onClick={() => {
-              setOutcome(x.id);
-              setCustomDays("");
-              setNextDays(x.id === "istemiyor" ? refusalGap(refusalNo) : x.days);
-            }}
-          >
-            {x.label}
-          </button>
-        ))}
-      </div>
-      {outcome === "istemiyor" && (
-        <>
-          <p style={label}>
-            Neden istemiyor? <span style={{ fontWeight: 400 }}>({refusalNo}. ret)</span>
-          </p>
-          <div style={row}>
-            {REFUSAL_REASONS.map((r) => (
-              <button key={r} type="button" style={pick(reason === r)} onClick={() => setReason(r)}>
-                {r}
-              </button>
-            ))}
-          </div>
-          {lastRefusal ? (
-            <p style={{ fontSize: 12, color: "var(--text-warning)", margin: "0 0 8px" }}>
-              Bu {MAX_REFUSALS}. ret - aday "İstemiyor" olarak kapanır. Darlamadan bırakıyoruz.
-            </p>
-          ) : (
-            <p style={{ fontSize: 12, color: "var(--text-muted)", margin: "0 0 8px" }}>
-              Ret kapanış değil: aralığı açarak tekrar aranır, {MAX_REFUSALS}. retten sonra
-              bırakılır.
-            </p>
-          )}
-        </>
-      )}
-      {!closing || (outcome === "istemiyor" && nextDays === -1) ? (
-        <>
-          <p style={label}>{outcome === "randevu" ? "Randevu ne zaman?" : "Tekrar ne zaman?"}</p>
-          <div style={{ ...row, alignItems: "center" }}>
-            {NEXT_CHOICES.map((c) => (
-              <button
-                key={c.days}
-                type="button"
-                style={pick(nextDays === c.days && !customDays)}
-                onClick={() => {
-                  setCustomDays("");
-                  setNextDays(c.days);
-                }}
-              >
-                {c.label}
-              </button>
-            ))}
-            <input
-              type="number"
-              min="1"
-              max="365"
-              value={customDays}
-              onChange={(e) => {
-                setCustomDays(e.target.value);
-                const n = Math.round(Number(e.target.value));
-                if (n > 0) setNextDays(n);
-              }}
-              placeholder="gün"
-              aria-label="Kaç gün sonra"
-              style={{ width: 64, fontSize: 12 }}
-            />
-            {outcome === "istemiyor" ? (
-              refusalNo >= MAX_REFUSALS - 1 && (
-                <button type="button" style={pick(nextDays === -1)} onClick={() => setNextDays(-1)}>
-                  Bırak
-                </button>
-              )
-            ) : (
-              <button type="button" style={pick(nextDays === 0)} onClick={() => setNextDays(0)}>
-                Takip yok
-              </button>
-            )}
-          </div>
-          {nextDays !== -1 && (
-            <input
-              value={topic}
-              onChange={(e) => setTopic(e.target.value)}
-              placeholder="Sonraki aramada sor (ör. oğlunun düğünü nasıl geçti)"
-              style={{ width: "100%", fontSize: 12.5, marginBottom: 8 }}
-            />
-          )}
-        </>
-      ) : null}
-      <input
+      <textarea
+        autoFocus
         value={note}
         onChange={(e) => setNote(e.target.value)}
-        placeholder="Kısa not (isteğe bağlı)"
-        style={{ width: "100%", fontSize: 12.5, marginBottom: 8 }}
+        rows={3}
+        placeholder="Ne konuşuldu? (ör. Açmadı / Oğlunun düğünü var, 10 gün sonra ara / Evi görmeye cumartesi gidiyorum)"
+        style={{ width: "100%", fontSize: 12.5, resize: "vertical", marginBottom: 8 }}
       />
+      <p style={{ fontSize: 12.5, fontWeight: 600, margin: "0 0 6px" }}>Sonraki arama</p>
+      <div
+        style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}
+      >
+        {NEXT_CHOICES.map((c) => {
+          const d = addDaysIso(today, c.days);
+          return (
+            <button key={c.days} type="button" style={pick(next === d)} onClick={() => setNext(d)}>
+              {c.label}
+            </button>
+          );
+        })}
+        <input
+          type="date"
+          value={next || ""}
+          min={today}
+          onChange={(e) => setNext(e.target.value || null)}
+          aria-label="Sonraki arama tarihi"
+          style={{ fontSize: 12 }}
+        />
+        <button type="button" style={pick(!next)} onClick={() => setNext(null)}>
+          Takip yok
+        </button>
+      </div>
       <div style={{ display: "flex", gap: 6 }}>
         <button
           type="button"
-          disabled={!outcome || busy}
+          disabled={!note.trim() || busy}
           style={{
             background: "var(--fill-accent)",
             color: "var(--on-accent)",
@@ -1257,14 +857,7 @@ function ContactForm({ p, onSave, onCancel }) {
           }}
           onClick={async () => {
             setBusy(true);
-            const ok = await onSave({
-              kind,
-              outcome,
-              note: note.trim(),
-              nextDays,
-              reason: outcome === "istemiyor" ? reason : "",
-              topic: closing ? "" : topic.trim(),
-            });
+            const ok = await onSave({ note: note.trim(), nextContact: next });
             if (ok === false) setBusy(false);
           }}
         >

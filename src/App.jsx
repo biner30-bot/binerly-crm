@@ -6793,7 +6793,6 @@ export default function App() {
           regionPrices={regionPrices}
           marketIndex={marketIndex}
           companySettings={companySettings}
-          agent={selfAgent()}
           onMerge={mergeProspectPaste}
           onUpdate={updateProspect}
           onDelete={deleteProspect}
