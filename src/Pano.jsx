@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { TodayCalls } from "./CallList";
+import { prospectDue } from "./Prospects";
 import {
   Badge,
   MetricCard,
@@ -1445,6 +1446,7 @@ export default function Pano({
                 (s) => s.propertyId === p.id && new Date(s.shownAt).getTime() >= since30,
               ),
           ).length;
+          const dueProspects = prospects.filter((x) => prospectDue(x)).length;
           const openProspects = prospects.filter(
             (x) => !["yetki_alindi", "istemiyor", "yayindan_kalkti"].includes(x.status),
           ).length;
@@ -1491,7 +1493,12 @@ export default function Pano({
                   onClick={() => setTab("portfoy")}
                 />
                 <MetricCard
-                  label="Açık portföy adayı"
+                  label="FSBO - bugün aranacak"
+                  value={dueProspects}
+                  onClick={() => setTab("adaylar")}
+                />
+                <MetricCard
+                  label="Açık FSBO adayı"
                   value={openProspects}
                   onClick={() => setTab("adaylar")}
                 />

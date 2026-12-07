@@ -37,7 +37,7 @@ import { MarketAnalysisTab } from "./AutoValuation";
 import { NeighborhoodAnalysisTab } from "./NeighborhoodAnalysis";
 import { appendHistory, trackedNeighborhoodAlerts } from "./neighborhoodStats";
 import { OfficeTab } from "./Office";
-import { ProspectsTab, mergeProspects } from "./Prospects";
+import { ProspectsTab, mergeProspects, prospectSubject } from "./Prospects";
 import { istanbulToday, staleRegionAlerts } from "./priceEstimate";
 import { authorizationStatus, AUTHORIZATION_NOTICE_DAYS, propertyAsListingDeal, CLOSED_STATUSES, nextRentReviewDate, buyerListingPublicTitle } from "./realEstate";
 import { PDF_TEMPLATES, buildMergeData, renderTemplateBlocks, TemplateGallery, TABLE_ROW_HEIGHT } from "./PdfTemplates";
@@ -1802,6 +1802,7 @@ export default function App() {
   const [officeDocs, setOfficeDocs] = useState([]);
   const [officeDemand, setOfficeDemand] = useState([]);
   const [portfolioPrefill, setPortfolioPrefill] = useState(null);
+  const [valuationSeed, setValuationSeed] = useState(null);
   const [ownerReportRequest, setOwnerReportRequest] = useState(null);
   // Portföy adayları (Sahibinden'den aracısız satanlar) - kişiye özel.
   const [prospects, setProspects] = useState([]);
@@ -3069,6 +3070,10 @@ export default function App() {
     status: r.status,
     note: r.note || "",
     propertyId: r.property_id || null,
+    ownerName: r.owner_name || "",
+    ownerPhone: r.owner_phone || "",
+    nextContact: r.next_contact || null,
+    contacts: r.contacts || [],
   });
   const prospectToRow = (p) => ({
     ...(p.listingNo !== undefined ? { listing_no: p.listingNo } : {}),
@@ -3090,6 +3095,10 @@ export default function App() {
     ...(p.status !== undefined ? { status: p.status } : {}),
     ...(p.note !== undefined ? { note: p.note } : {}),
     ...(p.propertyId !== undefined ? { property_id: p.propertyId } : {}),
+    ...(p.ownerName !== undefined ? { owner_name: p.ownerName } : {}),
+    ...(p.ownerPhone !== undefined ? { owner_phone: p.ownerPhone } : {}),
+    ...(p.nextContact !== undefined ? { next_contact: p.nextContact } : {}),
+    ...(p.contacts !== undefined ? { contacts: p.contacts } : {}),
   });
   useEffect(() => {
     if (!currentUserId) { setProspects([]); return; }
@@ -3137,19 +3146,9 @@ export default function App() {
     if (error) { notify(`Silinemedi: ${error.message}`); return; }
     setProspects((prev) => prev.filter((x) => x.id !== id));
   };
-  const createProspectTask = async (p) => {
-    const ok = await upsertTask({
-      id: uid(),
-      title: `Sahibinden ilan sahibini ara: ${p.neighborhood || ""} ${p.rooms || ""} ${p.m2 ? `${p.m2} m²` : ""}`.replace(/\s+/g, " ").trim(),
-      type: "arama",
-      description: `${p.title} - ilan no ${p.listingNo}${p.price ? `, ${formatTL(p.price)}` : ""}. Portföy Adayları'ndan.`,
-      dueDate: istanbulToday(),
-      assignedTo: session.user.id,
-    });
-    if (ok) {
-      if (p.status === "yeni") await updateProspect(p.id, { status: "aranacak" });
-      notify("Bugün için arama görevi eklendi.", "success");
-    }
+  const analyzeProspect = (p) => {
+    setValuationSeed({ nonce: Date.now(), subject: prospectSubject(p) });
+    setTab("piyasa");
   };
   // Raporlardaki "hazırlayan" kartı: ad, unvan, telefon, e-posta, fotoğraf
   // profil ayarlarından (user_metadata) gelir.
@@ -6361,7 +6360,7 @@ export default function App() {
         {[
           { id: "pano", label: "Pano", icon: "ti-layout-dashboard" },
           { id: "musteri", label: "Müşteriler", icon: "ti-building" },
-          ...(isRealEstate ? [{ id: "portfoy", label: "Portföy", icon: "ti-building-estate" }, { id: "piyasa", label: "Piyasa Analizi", icon: "ti-chart-histogram" }, { id: "mahalle", label: "Mahalle Analizi", icon: "ti-map-2" }, { id: "adaylar", label: "Portföy Adayları", icon: "ti-target-arrow" }, { id: "ofis", label: "Ofis", icon: "ti-building-community" }] : []),
+          ...(isRealEstate ? [{ id: "portfoy", label: "Portföy", icon: "ti-building-estate" }, { id: "piyasa", label: "Piyasa Analizi", icon: "ti-chart-histogram" }, { id: "mahalle", label: "Mahalle Analizi", icon: "ti-map-2" }, { id: "adaylar", label: "FSBO Takip", icon: "ti-target-arrow" }, { id: "ofis", label: "Ofis", icon: "ti-building-community" }] : []),
           { id: "firsat", label: dealWords.navLabel, icon: "ti-target-arrow" },
           // Emlak tarama turu: fiyat listesi (süre/tazeleme/cihaz), stok-reçete ve
           // destek talebi/SLA başka sektörlerden kalma - emlakçıda gizli.
@@ -6794,11 +6793,12 @@ export default function App() {
           regionPrices={regionPrices}
           marketIndex={marketIndex}
           companySettings={companySettings}
+          agent={selfAgent()}
           onMerge={mergeProspectPaste}
           onUpdate={updateProspect}
           onDelete={deleteProspect}
-          onCreateTask={createProspectTask}
           onCreateProperty={createPropertyFromProspect}
+          onAnalyze={analyzeProspect}
           notify={notify}
         />
       )}
@@ -6842,6 +6842,8 @@ export default function App() {
           properties={properties}
           offers={propertyOffers}
           prospects={prospects}
+          seed={valuationSeed}
+          onSeedConsumed={() => setValuationSeed(null)}
           valuations={valuations}
           valuationsLoaded={valuationsLoaded}
           onSaveValuation={saveValuation}

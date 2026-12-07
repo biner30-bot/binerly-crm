@@ -2021,11 +2021,17 @@ export function AutoValuation({
   detailed,
   offers = [],
   prospects = [],
+  seedSubject = null,
 }) {
   // Sekme değişince / sürüm güncellemesiyle sayfa yenilenince girilenler
   // kaybolmasın. Portföy/kayıt sonradan değiştiyse eski taslak kullanılmaz.
   const initial = useMemo(
-    () => (valuation ? subjectFromValuation(valuation, property) : subjectFrom(property)),
+    () =>
+      valuation
+        ? subjectFromValuation(valuation, property)
+        : !property && seedSubject
+          ? { ...subjectFrom(null), ...seedSubject }
+          : subjectFrom(property),
     // sadece açılışta
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
@@ -3536,6 +3542,8 @@ export function MarketAnalysisTab({
   onSaveValuation,
   onDeleteValuation,
   onCreatePropertyFrom,
+  seed = null,
+  onSeedConsumed,
   ...rest
 }) {
   const [selection, setSelectionState] = useState(readSelection);
@@ -3559,6 +3567,16 @@ export function MarketAnalysisTab({
     setInstance((n) => n + 1);
     setSubTab("analiz");
   };
+  // FSBO Takip'ten "Piyasa analizi": ilanın bilgileriyle yeni analiz. Seçimle
+  // birlikte saklanır - yoksa sekmeye dönüşte başlangıç değişir ve taslak
+  // (baseline uyuşmadığı için) atılırdı.
+  useEffect(() => {
+    if (!seed) return;
+    discardFormDraft("valuation:free");
+    choose({ kind: "new", seed: seed.subject });
+    onSeedConsumed?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seed?.nonce]);
   const valuation =
     selection.kind === "valuation" ? valuations.find((v) => v.id === selection.id) || null : null;
   const lq = listQuery.trim().toLocaleLowerCase("tr");
@@ -3783,6 +3801,7 @@ export function MarketAnalysisTab({
               }
               onSaveValuation={onSaveValuation}
               onValuationSaved={(saved) => persistSelection({ kind: "valuation", id: saved.id })}
+              seedSubject={selection.kind === "new" ? selection.seed || null : null}
               {...rest}
             />
           )}
