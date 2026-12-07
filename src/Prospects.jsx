@@ -150,25 +150,51 @@ export const CONTACT_KINDS = [
 ];
 
 // status: temastan sonra adayın en az hangi aşamada olacağı (geri düşürmez).
+// Kullanıcı kararı (7 Ara): "istemiyor" kapanış değil - nedeni sorulur, aralık
+// açılarak tekrar aranır, bağ kurulur; hakaret yoksa 4-5 retten sonra bırakılır.
 export const CONTACT_OUTCOMES = [
   { id: "ulasilamadi", label: "Açmadı / ulaşılamadı", days: 2, status: "arandi" },
   { id: "mesaj", label: "Mesaj gönderildi", days: 3, status: "arandi" },
+  { id: "randevu", label: "Randevu verdi - evi göreceğim", days: 2, status: "gorusuldu" },
   { id: "dusunecek", label: "Konuştuk, düşünecek", days: 7, status: "gorusuldu" },
-  { id: "kendisi", label: "Şimdilik kendisi satacak", days: 14, status: "gorusuldu" },
-  { id: "komisyon", label: "Komisyon itirazı", days: 7, status: "gorusuldu" },
-  { id: "randevu", label: "Yüz yüze görüşme ayarlandı", days: 2, status: "gorusuldu" },
+  { id: "istemiyor", label: "İstemiyor", days: 10, status: "gorusuldu" },
+  { id: "hakaret", label: "Hakaret etti / aranmasın", days: null, status: "istemiyor" },
   { id: "yetki", label: "Yetki alındı", days: null, status: "yetki_alindi" },
-  { id: "istemiyor", label: "Kesinlikle istemiyor", days: null, status: "istemiyor" },
+  // Eski kayıtlar için (artık seçilmez): ikisi de bir ret sayılır.
+  { id: "kendisi", label: "Şimdilik kendisi satacak", legacy: true },
+  { id: "komisyon", label: "Komisyon itirazı", legacy: true },
 ];
+const REFUSAL_IDS = ["istemiyor", "kendisi", "komisyon"];
+export const REFUSAL_REASONS = [
+  "Kendisi satacak",
+  "Komisyon vermek istemiyor",
+  "Tanıdık emlakçısı var",
+  "Acelesi yok",
+  "Emlakçılarla kötü deneyim",
+  "Fiyatı yüksek tutmak istiyor",
+  "Söylemedi",
+];
+// Her retten sonra aralık açılır - darlamadan.
+const REFUSAL_GAPS = [10, 14, 21, 30];
+export const MAX_REFUSALS = 5;
 const STAGE_ORDER = ["yeni", "aranacak", "arandi", "gorusuldu"];
 const NEXT_CHOICES = [
   { days: 1, label: "Yarın" },
   { days: 2, label: "2 gün" },
   { days: 3, label: "3 gün" },
   { days: 7, label: "1 hafta" },
+  { days: 10, label: "10 gün" },
   { days: 14, label: "2 hafta" },
+  { days: 21, label: "3 hafta" },
   { days: 30, label: "1 ay" },
 ];
+
+export function refusalCount(p) {
+  return (p.contacts || []).filter((c) => REFUSAL_IDS.includes(c.outcome)).length;
+}
+export function refusalGap(n) {
+  return REFUSAL_GAPS[Math.min(n, REFUSAL_GAPS.length) - 1];
+}
 
 export function addDaysIso(iso, n) {
   const d = new Date(`${iso}T00:00:00Z`);
@@ -195,11 +221,23 @@ export function prospectDue(p, today = todayIso()) {
   return p.status === "aranacak" ? "bugun" : null;
 }
 
-export function applyContact(p, { kind, outcome, note, nextDays }, today = todayIso()) {
+// nextDays: gün sayısı; 0 = takip yok; -1 = bırak (istemiyor olarak kapat).
+export function applyContact(
+  p,
+  { kind, outcome, note, nextDays, reason, topic },
+  today = todayIso(),
+) {
   const o = CONTACT_OUTCOMES.find((x) => x.id === outcome);
   const contacts = [
     ...(p.contacts || []),
-    { at: new Date().toISOString(), kind, outcome, ...(note ? { note } : {}) },
+    {
+      at: new Date().toISOString(),
+      kind,
+      outcome,
+      ...(note ? { note } : {}),
+      ...(reason ? { reason } : {}),
+      ...(topic ? { topic } : {}),
+    },
   ];
   let status = p.status;
   if (
@@ -207,11 +245,13 @@ export function applyContact(p, { kind, outcome, note, nextDays }, today = today
     (CLOSED.includes(o.status) || STAGE_ORDER.indexOf(o.status) > STAGE_ORDER.indexOf(p.status))
   )
     status = o.status;
+  if (outcome === "istemiyor" && (nextDays === -1 || refusalCount(p) + 1 >= MAX_REFUSALS))
+    status = "istemiyor";
   const closed = CLOSED.includes(status);
   return {
     contacts,
     status,
-    nextContact: closed || !nextDays ? null : addDaysIso(today, nextDays),
+    nextContact: closed || !(nextDays > 0) ? null : addDaysIso(today, nextDays),
   };
 }
 
@@ -248,22 +288,23 @@ export function nextStepFor(p) {
   if (CLOSED.includes(p.status)) return null;
   const { days, drop } = p.insight || {};
   const last = lastContact(p);
+  const topic = last?.topic ? `Önce sorun: "${last.topic}". ` : "";
   if (droppedSinceLastContact(p))
     return {
       title: "Bugün arayın - fiyat düştü",
-      text: "Son görüşmenizden sonra fiyatını düşürdü; satma isteği artmış olabilir. Bölge verisiyle arayın: doğru fiyat, art arda indirimden daha hızlı sonuç verir.",
+      text: `${topic}Son görüşmenizden sonra fiyatını düşürdü; satma isteği artmış olabilir. Evi görmek için randevu isteyin.`,
       urgent: true,
     };
   if (!last) {
     const hook =
       drop > 0.005
-        ? "Fiyatını düşürmüş - giriş cümleniz bu olabilir."
+        ? 'Fiyatını düşürmüş - "evi görüp bölgedeki benzerleriyle karşılaştıralım" diyerek randevu isteyin.'
         : days >= 60
-          ? `${days} gündür yayında - "Bu sürede kaç ciddi alıcı aradı?" diye sorun.`
+          ? `${days} gündür yayında - "Bu sürede gezmeye gelen oldu mu?" diye sorun.`
           : "Yeni ilan - sahibi henüz kendi başına denemek isteyebilir, baskı yapmayın.";
     return {
-      title: "İlk temas",
-      text: `Arayın, kendinizi tanıtın, satış yapmaya değil soru sormaya odaklanın. ${hook} Açmazsa WhatsApp'tan tanıtım mesajı bırakın.`,
+      title: "İlk temas - amaç randevu",
+      text: `Kendinizi tanıtın, soru sorun ve evi görmek için randevu isteyin. Fiyat sorulursa evi görmeden fiyat verilmez. ${hook} Açmazsa WhatsApp'tan tanıtım mesajı bırakın.`,
     };
   }
   const streak = unansweredStreak(p);
@@ -272,73 +313,77 @@ export function nextStepFor(p) {
       title: `${streak} kez ulaşılamadı`,
       text: "İki hafta ara verin, o sırada ilanı yapıştırmayla takip edin. Fiyat düşerse ya da ilan kalkarsa yeniden deneyin.",
     };
+  if (REFUSAL_IDS.includes(last.outcome)) {
+    const n = refusalCount(p);
+    const reason = last.reason && last.reason !== "Söylemedi" ? last.reason : null;
+    return {
+      title: `${n}. ret sonrası - bağ kurun`,
+      text: `${topic || "Önce hal hatır sorun, ev konusuna hemen girmeyin. "}Sohbet ısındıktan sonra evle ilgili süreci sorun: kaç kişi aradı, gezen oldu mu, pazarlık nasıl gidiyor? ${reason ? `Geçen sefer nedeni: "${reason}".` : "Geçen sefer nedenini söylemedi - nazikçe öğrenmeye çalışın."} Israr etmeyin, amaç evi görmek için randevu.${n >= MAX_REFUSALS - 1 ? ` Bir ret daha gelirse bırakın (${MAX_REFUSALS}. ret).` : ""}`,
+    };
+  }
   switch (last.outcome) {
     case "ulasilamadi":
       return {
         title: "Tekrar deneyin",
-        text: "Farklı bir saatte arayın (akşam 18-20 arası genelde daha iyi). İkinci kez de açmazsa kısa bir WhatsApp mesajı bırakın.",
+        text: `${topic}Farklı bir saatte arayın (akşam 18-20 arası genelde daha iyi). İkinci kez de açmazsa kısa bir WhatsApp mesajı bırakın.`,
       };
     case "mesaj":
       return {
         title: "Mesajın arkasından",
-        text: "Okundu mu bakın; 2-3 gün içinde cevap yoksa bir kez arayın. Mesajı tekrar atmayın.",
+        text: `${topic}Okundu mu bakın; 2-3 gün içinde cevap yoksa bir kez arayın. Mesajı tekrar atmayın.`,
       };
     case "dusunecek":
       return {
-        title: "Değer kanıtıyla dönün",
-        text: "Piyasa analizi hazırlayıp raporu gönderin, sonra 15 dakikalık yüz yüze görüşme isteyin.",
-      };
-    case "kendisi":
-      return {
-        title: '"Şimdilik" ret değildir',
-        text: "Kısa bir hal-hatır araması yapın: kaç kişi aradı, pazarlık nasıl gidiyor? Bu arada ilanı yapıştırmaya devam edin, fiyat düşerse hemen arayın.",
-      };
-    case "komisyon":
-      return {
-        title: "Bedeli değil, net kazancı konuşun",
-        text: "Doğru fiyat, alıcı ön elemesi ve pazarlık gücüyle sahibinin eline geçen tutarı anlatın. Piyasa raporu bu konuşmanın dayanağıdır.",
+        title: "Randevuya dönün",
+        text: `${topic}Hal hatır sorduktan sonra tekrar randevu isteyin: "15 dakika uğrayıp evi göreyim, sonra siz karar verin."`,
       };
     case "randevu":
       return {
-        title: "Görüşmeye hazırlanın",
-        text: "Piyasa değeri raporu, bölgedeki benzer ilanlar ve pazarlama planınızla gidin. Yetki sözleşmesini yanınıza alın.",
+        title: "Evi görmeye hazırlanın",
+        text: `${topic}Evi gezerken not alın ve fotoğraf çekin; tapu, aidat, iskân gibi bilgileri sorun. Fiyatı evi gördükten sonra Piyasa Analizi ile hazırlayıp konuşun. Yetki sözleşmesini yanınıza alın.`,
       };
     default:
-      return null;
+      return topic ? { title: "Bağ kurun", text: `${topic}Sonra evle ilgili sürece geçin.` } : null;
   }
 }
 
 const FIRST_CALL_STEPS = [
   "Kendinizi ve bölgenizi tanıtın, ilanı nerede gördüğünüzü söyleyin.",
-  "Soru sorun: kaç gündür yayında, kaç kişi aradı, kaçı gerçekten alıcıydı?",
-  "Planını öğrenin: ne zamana kadar satmak istiyor, sonrasında ne yapacak (yeni ev, taşınma)?",
-  "Değer sunun: bölgedeki benzer ilanlar ve son fiyat hareketlerini içeren ücretsiz bir rapor önerin.",
-  "Kapanış: raporu WhatsApp'tan gönderme izni ya da 15 dakikalık yüz yüze görüşme isteyin.",
+  "Soru sorun: kaç gündür yayında, kaç kişi aradı, gezmeye gelen oldu mu?",
+  "Planını öğrenin: ne zamana kadar satmak istiyor, sonrasında ne yapacak?",
+  'Amaç randevu: "Evinizi görmeden size sağlıklı bir şey söyleyemem, uygun olduğunuz bir gün 15 dakika uğrayabilir miyim?"',
+  "Fiyat sorulursa evi görmeden fiyat vermeyin - evi gördükten sonra bölgedeki benzerleriyle birlikte konuşun.",
+  "İstemezse nedenini nazikçe sorun. Sohbette kişisel bir konu açılırsa (düğün, taşınma, tatil) not alın, sonraki aramada önce onu sorun.",
+];
+const FOLLOWUP_RULES = [
+  "Ret bir kapanış değil: her retten sonra aralığı açarak tekrar arayın (10 gün, 2 hafta, 3 hafta, 1 ay).",
+  "Her aramada önce hal hatır ve geçen sefer konuştuğunuz kişisel konu, sonra evle ilgili süreç: kaç kişi aradı, gezen oldu mu, pazarlık nasıl gidiyor?",
+  `Darlamayın. ${MAX_REFUSALS - 1}-${MAX_REFUSALS} retten sonra bırakın; hakaret varsa hemen bırakın ve kaydettiğiniz isim/telefonu silin.`,
 ];
 const OBJECTIONS = [
   [
     "Emlakçıyla çalışmak istemiyorum.",
-    "Anlıyorum, çoğu ev sahibi önce kendisi denemek ister. Ben sadece bölgedeki güncel fiyat verisini paylaşmak istiyorum, karar tamamen sizin.",
+    "Anlıyorum, çoğu ev sahibi önce kendisi denemek ister. Nedenini sorabilir miyim, daha önce kötü bir deneyiminiz mi oldu? (Cevabı not alın, ısrar etmeyin.)",
   ],
   [
     "Komisyon vermek istemiyorum.",
-    "Bedeli değil, net elinize geçen tutarı konuşalım: doğru fiyat, ön elemeden geçmiş alıcılar ve pazarlıkta arkanızda biri olması çoğu zaman bedeli karşılar.",
+    "Anlıyorum. Evi bir göreyim, neler yapabileceğimi anlatayım; karar yine sizin. 15 dakikanızı almam yeterli.",
   ],
   [
     "Zaten çok arayan var.",
-    "Güzel. Peki arayanların kaçı gerçekten alıcıydı, kaçı emlakçı ya da sadece bakan? Ben sadece kredisi veya nakdi hazır alıcıları getiririm.",
+    "Güzel. Peki gezmeye gelenlerden ciddi alıcı çıktı mı? Ben evi önce görüp sadece kredisi veya nakdi hazır alıcıları getiriyorum.",
   ],
   [
     "Acelem yok.",
-    "O zaman doğru fiyatı bulmak için zamanınız var. Bölgedeki fiyat hareketlerini ara ara size göndereyim mi?",
+    "O zaman acele etmeden planlayalım. Evi bir göreyim, ne zaman isterseniz o zaman konuşuruz.",
   ],
   [
-    "Fiyatı ben belirlerim.",
-    "Elbette karar sizin. Benzer ilanları ve yayında kalma sürelerini göstereyim, kendiniz karşılaştırın.",
+    "Önce fiyat söyleyin / ne eder?",
+    "Evi görmeden fiyat söylemek size haksızlık olur. Uğrayıp göreyim, bölgedeki benzerleriyle birlikte net bir değer konuşalım.",
   ],
   [
     "Tanıdık bir emlakçı var.",
-    "Anlıyorum. Raporu yine de ücretsiz gönderebilirim, karşılaştırma yapmanız için işinize yarar.",
+    "Anlıyorum. Yine de ara ara sizi arayıp süreç nasıl gidiyor diye sorabilir miyim?",
   ],
 ];
 
@@ -377,7 +422,7 @@ export function prospectMessages(p, { agentName, agentPhone, companyName }) {
     {
       id: "ilk",
       label: "İlk tanışma",
-      text: `${hi} Sahibinden'deki ${sum} ilanınızı gördüm. ${p.neighborhood || "Bu"} bölgesinde çalışan bir gayrimenkul danışmanıyım. ${kira ? "Kiralama" : "Satış"} sürecinizde işinize yarayabilecek güncel bölge verilerini (benzer ilanlar, son fiyat hareketleri) ücretsiz paylaşmak isterim. Uygun olduğunuz bir zamanda kısa bir görüşme yapabilir miyiz?${end}`,
+      text: `${hi} Sahibinden'deki ${sum} ilanınızı gördüm. ${p.neighborhood || "Bu"} bölgesinde çalışan bir gayrimenkul danışmanıyım. ${kira ? "Kiralama" : "Satış"} sürecinizde yardımcı olabilmek için evinizi görmek isterim - uygun olduğunuz bir gün 15 dakikalığına uğrayabilir miyim?${end}`,
     },
     {
       id: "ulasilamadi",
@@ -389,19 +434,19 @@ export function prospectMessages(p, { agentName, agentPhone, companyName }) {
     list.push({
       id: "fiyat",
       label: "Fiyat düştü",
-      text: `${hi} ${sum} ilanınızda fiyatı güncellediğinizi gördüm. Bölgede şu an kaç benzer ilan olduğu ve hangi fiyat aralığının ilgi gördüğüne dair kısa bir özet hazırlayabilirim - doğru fiyat, art arda indirimden daha hızlı sonuç verir. İster misiniz?${end}`,
+      text: `${hi} ${sum} ilanınızda fiyatı güncellediğinizi gördüm. Evinizi bir görüp bölgedeki benzer ilanlarla birlikte değerlendirmek isterim - doğru konumlanan ev, art arda indirimden daha hızlı sonuç verir. Uygun olduğunuz bir gün uğrayabilir miyim?${end}`,
     });
   if (days >= 45)
     list.push({
       id: "uzun",
       label: "Uzun süredir yayında",
-      text: `${hi} ${sum} ilanınız ${days} gündür yayında. Bu sürede ev sahiplerinin en sık yaşadığı sorunlar ilgisiz aramalar, pazarlıkta zorlanma ve ilanın listede alta düşmesi oluyor. Size bölgenin piyasa raporunu ve ${kira ? "kiralama" : "satış"} planımı 15 dakikada anlatmak isterim.${end}`,
+      text: `${hi} ${sum} ilanınız ${days} gündür yayında. Bu sürede ev sahiplerinin en sık yaşadığı sorunlar ilgisiz aramalar, pazarlıkta zorlanma ve ilanın listede alta düşmesi oluyor. Evinizi görüp size nasıl bir ${kira ? "kiralama" : "satış"} planı yapabileceğimi anlatmak isterim, 15 dakikanızı alır.${end}`,
     });
   list.push({
     id: "rapor",
-    label: "Piyasa raporu",
+    label: "Piyasa raporu (evi gördükten sonra)",
     hint: "Raporu Piyasa Analizi'nden PDF alıp mesaja ekleyin.",
-    text: `${hi} konuştuğumuz gibi ${sum} için hazırladığım piyasa değeri raporunu gönderiyorum. Bölgedeki benzer ilanlar ve fiyat aralığı raporda. Sorularınız için buradayım.${end}`,
+    text: `${hi} evinizi gördükten sonra konuştuğumuz gibi ${sum} için hazırladığım piyasa değeri raporunu gönderiyorum. Bölgedeki benzer ilanlar ve fiyat aralığı raporda. Sorularınız için buradayım.${end}`,
   });
   return list;
 }
@@ -667,10 +712,12 @@ function CallGuide() {
           <p style={{ margin: "4px 0 6px 16px", color: "var(--text-secondary)" }}>{a}</p>
         </details>
       ))}
-      <p style={{ fontSize: 12, color: "var(--text-muted)", margin: "8px 0 0" }}>
-        Ev sahibi yetki istemiyorsa ısrar etmeyin, "İstemiyor" olarak işaretleyin. Kaydettiğiniz
-        isim ve telefonu da o zaman silin.
-      </p>
+      <p style={{ fontWeight: 600, margin: "10px 0 6px" }}>Takip kuralları</p>
+      <ul style={{ margin: 0, paddingLeft: 20, lineHeight: 1.6 }}>
+        {FOLLOWUP_RULES.map((s) => (
+          <li key={s}>{s}</li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -725,6 +772,12 @@ function ProspectRow({
   }
   if (lastSeenDays != null && lastSeenDays > 14 && !CLOSED.includes(p.status))
     tags.push({ text: `${lastSeenDays} gündür yapıştırılmadı`, tone: "muted" });
+  const refusals = refusalCount(p);
+  if (refusals > 0 && !CLOSED.includes(p.status))
+    tags.push({
+      text: `${refusals}/${MAX_REFUSALS} ret`,
+      tone: refusals >= MAX_REFUSALS - 1 ? "warning" : "muted",
+    });
 
   const saveContact = async (entry) => {
     const patch = applyContact(p, entry, today);
@@ -733,7 +786,9 @@ function ProspectRow({
     notify(
       patch.nextContact
         ? `Kaydedildi - sonraki temas ${fmtDay(patch.nextContact)}.`
-        : "Kaydedildi.",
+        : patch.status === "istemiyor" && (p.ownerName || p.ownerPhone)
+          ? 'Kaydedildi, aday kapandı. Kayıtlı isim/telefonu "Ayrıntı"dan silmeyi unutmayın.'
+          : "Kaydedildi.",
       "success",
     );
     setPanel(null);
@@ -814,6 +869,7 @@ function ProspectRow({
           {contacts.length}. temas · son: {fmtDay(last.at.slice(0, 10))}{" "}
           {CONTACT_KINDS.find((k) => k.id === last.kind)?.label.toLocaleLowerCase("tr")} -{" "}
           {CONTACT_OUTCOMES.find((o) => o.id === last.outcome)?.label || last.outcome}
+          {last.reason ? `: ${last.reason}` : ""}
           {last.note ? ` (${last.note})` : ""}
         </p>
       )}
@@ -878,7 +934,9 @@ function ProspectRow({
         </select>
       </div>
 
-      {panel === "contact" && <ContactForm onSave={saveContact} onCancel={() => setPanel(null)} />}
+      {panel === "contact" && (
+        <ContactForm p={p} onSave={saveContact} onCancel={() => setPanel(null)} />
+      )}
 
       {panel === "message" && (
         <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
@@ -1008,6 +1066,8 @@ function ProspectRow({
                   {new Date(c.at).toLocaleDateString("tr-TR", { day: "numeric", month: "short" })} ·{" "}
                   {CONTACT_KINDS.find((k) => k.id === c.kind)?.label} ·{" "}
                   {CONTACT_OUTCOMES.find((o) => o.id === c.outcome)?.label || c.outcome}
+                  {c.reason ? `: ${c.reason}` : ""}
+                  {c.topic ? ` · sorulacak: ${c.topic}` : ""}
                   {c.note ? ` - ${c.note}` : ""}
                 </div>
               ))}
@@ -1059,15 +1119,20 @@ function ProspectRow({
   );
 }
 
-function ContactForm({ onSave, onCancel }) {
+function ContactForm({ p, onSave, onCancel }) {
   const [kind, setKind] = useState("arama");
   const [outcome, setOutcome] = useState(null);
   const [nextDays, setNextDays] = useState(null);
+  const [customDays, setCustomDays] = useState("");
+  const [reason, setReason] = useState("");
+  const [topic, setTopic] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const o = CONTACT_OUTCOMES.find((x) => x.id === outcome);
-  const pick = (base, active) => ({
-    ...base,
+  const refusalNo = refusalCount(p) + 1;
+  const lastRefusal = outcome === "istemiyor" && refusalNo >= MAX_REFUSALS;
+  const closing = !o || o.days == null || lastRefusal || nextDays === -1;
+  const pick = (active) => ({
     fontSize: 12,
     padding: "4px 10px",
     borderRadius: 14,
@@ -1075,56 +1140,116 @@ function ContactForm({ onSave, onCancel }) {
       ? { background: "var(--fill-accent)", color: "var(--on-accent)", border: "none" }
       : {}),
   });
+  const label = { fontSize: 12.5, fontWeight: 600, margin: "0 0 6px" };
+  const row = { display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 };
   return (
     <div style={{ marginTop: 8, padding: 10, borderRadius: 6, background: "var(--surface-1)" }}>
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+      <div style={row}>
         {CONTACT_KINDS.map((k) => (
           <button
             key={k.id}
             type="button"
-            style={pick({}, kind === k.id)}
+            style={pick(kind === k.id)}
             onClick={() => setKind(k.id)}
           >
             <i className={`ti ${k.icon}`} aria-hidden="true" /> {k.label}
           </button>
         ))}
       </div>
-      <p style={{ fontSize: 12.5, fontWeight: 600, margin: "0 0 6px" }}>Sonuç</p>
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
-        {CONTACT_OUTCOMES.map((x) => (
+      <p style={label}>Sonuç</p>
+      <div style={row}>
+        {CONTACT_OUTCOMES.filter((x) => !x.legacy).map((x) => (
           <button
             key={x.id}
             type="button"
-            style={pick({}, outcome === x.id)}
+            style={pick(outcome === x.id)}
             onClick={() => {
               setOutcome(x.id);
-              setNextDays(x.days);
+              setCustomDays("");
+              setNextDays(x.id === "istemiyor" ? refusalGap(refusalNo) : x.days);
             }}
           >
             {x.label}
           </button>
         ))}
       </div>
-      {o && o.days != null && (
+      {outcome === "istemiyor" && (
         <>
-          <p style={{ fontSize: 12.5, fontWeight: 600, margin: "0 0 6px" }}>Tekrar ne zaman?</p>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+          <p style={label}>
+            Neden istemiyor? <span style={{ fontWeight: 400 }}>({refusalNo}. ret)</span>
+          </p>
+          <div style={row}>
+            {REFUSAL_REASONS.map((r) => (
+              <button key={r} type="button" style={pick(reason === r)} onClick={() => setReason(r)}>
+                {r}
+              </button>
+            ))}
+          </div>
+          {lastRefusal ? (
+            <p style={{ fontSize: 12, color: "var(--text-warning)", margin: "0 0 8px" }}>
+              Bu {MAX_REFUSALS}. ret - aday "İstemiyor" olarak kapanır. Darlamadan bırakıyoruz.
+            </p>
+          ) : (
+            <p style={{ fontSize: 12, color: "var(--text-muted)", margin: "0 0 8px" }}>
+              Ret kapanış değil: aralığı açarak tekrar aranır, {MAX_REFUSALS}. retten sonra
+              bırakılır.
+            </p>
+          )}
+        </>
+      )}
+      {!closing || (outcome === "istemiyor" && nextDays === -1) ? (
+        <>
+          <p style={label}>{outcome === "randevu" ? "Randevu ne zaman?" : "Tekrar ne zaman?"}</p>
+          <div style={{ ...row, alignItems: "center" }}>
             {NEXT_CHOICES.map((c) => (
               <button
                 key={c.days}
                 type="button"
-                style={pick({}, nextDays === c.days)}
-                onClick={() => setNextDays(c.days)}
+                style={pick(nextDays === c.days && !customDays)}
+                onClick={() => {
+                  setCustomDays("");
+                  setNextDays(c.days);
+                }}
               >
                 {c.label}
               </button>
             ))}
-            <button type="button" style={pick({}, nextDays === 0)} onClick={() => setNextDays(0)}>
-              Takip yok
-            </button>
+            <input
+              type="number"
+              min="1"
+              max="365"
+              value={customDays}
+              onChange={(e) => {
+                setCustomDays(e.target.value);
+                const n = Math.round(Number(e.target.value));
+                if (n > 0) setNextDays(n);
+              }}
+              placeholder="gün"
+              aria-label="Kaç gün sonra"
+              style={{ width: 64, fontSize: 12 }}
+            />
+            {outcome === "istemiyor" ? (
+              refusalNo >= MAX_REFUSALS - 1 && (
+                <button type="button" style={pick(nextDays === -1)} onClick={() => setNextDays(-1)}>
+                  Bırak
+                </button>
+              )
+            ) : (
+              <button type="button" style={pick(nextDays === 0)} onClick={() => setNextDays(0)}>
+                Takip yok
+              </button>
+            )}
           </div>
+          {nextDays !== -1 && (
+            <input
+              value={topic}
+              onChange={(e) => setTopic(e.target.value)}
+              placeholder="Sonraki aramada sor (ör. oğlunun düğünü nasıl geçti)"
+              style={{ width: "100%", fontSize: 12.5, marginBottom: 8 }}
+            />
+          )}
         </>
-      )}
+      ) : null}
       <input
         value={note}
         onChange={(e) => setNote(e.target.value)}
@@ -1143,7 +1268,14 @@ function ContactForm({ onSave, onCancel }) {
           }}
           onClick={async () => {
             setBusy(true);
-            const ok = await onSave({ kind, outcome, note: note.trim(), nextDays });
+            const ok = await onSave({
+              kind,
+              outcome,
+              note: note.trim(),
+              nextDays,
+              reason: outcome === "istemiyor" ? reason : "",
+              topic: closing ? "" : topic.trim(),
+            });
             if (ok === false) setBusy(false);
           }}
         >
