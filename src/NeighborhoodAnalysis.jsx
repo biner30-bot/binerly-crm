@@ -26,6 +26,17 @@ const fmtDate = (d) =>
   d ? new Date(`${String(d).slice(0, 10)}T00:00:00`).toLocaleDateString("tr-TR") : "";
 const dec = (n, d = 1) => String(Math.round(n * 10 ** d) / 10 ** d).replace(".", ",");
 const roundPrice = (n) => Math.round(n / 10000) * 10000;
+const roundRent = (n) => Math.round(n / 500) * 500;
+// Kira m² fiyatı birkaç yüz TL - "0 bin" yazmasın.
+const short = (n) => (n >= 10000 ? `${nf(n / 1000)} bin` : nf(n));
+const MODE_KEY = "binerly.neighborhood.mode";
+function readMode() {
+  try {
+    return sessionStorage.getItem(MODE_KEY) === "kiralik" ? "kiralik" : "satilik";
+  } catch {
+    return "satilik";
+  }
+}
 const box = {
   border: "0.5px solid var(--border)",
   borderRadius: 8,
@@ -52,7 +63,7 @@ function Head({ icon, title, children }) {
 }
 
 // Grup satırı: m² fiyatı çubuğu (en yüksek grup tam genişlik) + mahalleye göre fark.
-function GroupRows({ rows, overall, showPrice }) {
+function GroupRows({ rows, overall, showPrice, rent = false }) {
   const max = Math.max(...rows.map((g) => g.unit));
   return (
     <div className="nb-rows">
@@ -71,7 +82,11 @@ function GroupRows({ rows, overall, showPrice }) {
             </span>
             <span className="nb-row-val">
               <b>{fmtUnit(g.unit)}</b>
-              {showPrice && <small>{formatTL(roundPrice(g.price))}</small>}
+              {showPrice && (
+                <small>
+                  {rent ? `${formatTL(roundRent(g.price))}/ay` : formatTL(roundPrice(g.price))}
+                </small>
+              )}
             </span>
             <span className={`nb-row-diff ${diff >= 0 ? "is-pos" : "is-neg"}`}>
               {diff >= 0 ? "+" : ""}
@@ -89,6 +104,7 @@ export const placeTitle = (o) => (o.isDistrict ? `${o.district} (ilçe geneli)` 
 export const areaWord = (o) => (o.isDistrict ? "ilçe" : "mahalle");
 
 function whatsappText(a, agentName) {
+  if (a.isRent) return whatsappRentText(a, agentName);
   const o = a.option;
   const lines = [
     `${o.isDistrict ? `${o.district} ilçesi` : `${o.neighborhood}${o.district ? ` (${o.district})` : ""}`} - satılık ${String(o.propertyType || "daire").toLocaleLowerCase("tr")} piyasası, ${fmtDate(a.asOf)}`,
@@ -116,6 +132,35 @@ function whatsappText(a, agentName) {
     a.rent?.yieldPct && `Brüt kira getirisi: yıllık %${dec(a.rent.yieldPct)}`,
     "",
     `${a.count} güncel ilandan hesaplanmıştır; ilan fiyatı gerçekleşen satış fiyatı değildir.`,
+    agentName ? `- ${agentName}` : null,
+  ];
+  return lines.filter((l) => l !== null && l !== undefined && l !== false).join("\n");
+}
+
+function whatsappRentText(a, agentName) {
+  const o = a.option;
+  const lines = [
+    `${o.isDistrict ? `${o.district} ilçesi` : `${o.neighborhood}${o.district ? ` (${o.district})` : ""}`} - kiralık ${String(o.propertyType || "daire").toLocaleLowerCase("tr")} piyasası, ${fmtDate(a.asOf)}`,
+    "",
+    a.medianUnit && `Ortanca kira: ${fmtUnit(a.medianUnit)} (aylık)`,
+    a.medianM2 && a.medianPrice
+      ? `Tipik ilan: ${nf(a.medianM2)} m², ${formatTL(roundRent(a.medianPrice))}/ay`
+      : null,
+    ...a.byRooms
+      .filter((g) => !g.thin)
+      .slice(0, 4)
+      .map((g) => `${g.label}: ortanca ${formatTL(roundRent(g.price))}/ay`),
+    ...(a.isDistrict
+      ? [
+          "",
+          "Mahallelere göre (aylık m² kirası):",
+          ...a.byNeighborhood.filter((g) => !g.thin).map((g) => `${g.label}: ${fmtUnit(g.unit)}`),
+        ]
+      : []),
+    a.days?.tracked && `İlanlar ortanca en az ${nf(a.days.median)} gündür yayında`,
+    a.sale?.yieldPct && `Brüt kira getirisi: yıllık %${dec(a.sale.yieldPct)}`,
+    "",
+    `${a.count} güncel kiralık ilandan hesaplanmıştır; ilandaki kira anlaşılan kira değildir.`,
     agentName ? `- ${agentName}` : null,
   ];
   return lines.filter((l) => l !== null && l !== undefined && l !== false).join("\n");
@@ -168,7 +213,7 @@ function TrendChart({ points }) {
             textAnchor={i === 0 ? "start" : "end"}
             className="nb-trend-val"
           >
-            {nf(points[i].medianM2 / 1000)} bin
+            {short(points[i].medianM2)}
           </text>
           <text x={x(i)} y={H - 6} textAnchor={i === 0 ? "start" : "end"} className="nb-trend-date">
             {fmtDate(points[i].asOf)}
@@ -197,9 +242,13 @@ function ChangeChip({ label, c }) {
 function SignalsSection({ a }) {
   const g = a.signals;
   if (!g) return null;
+  const R = a.isRent;
   return (
     <div style={box}>
-      <Head icon="ti-scale" title="Satılabilir fiyat sinyalleri" />
+      <Head
+        icon="ti-scale"
+        title={R ? "Kiralanabilir kira sinyalleri" : "Satılabilir fiyat sinyalleri"}
+      />
       {g.cutCount || g.removedCount ? (
         <div className="val-chips">
           {g.cutCount > 0 && (
@@ -235,7 +284,9 @@ function SignalsSection({ a }) {
       ) : null}
       <p className="nb-note" style={g.cutCount || g.removedCount ? undefined : { margin: 0 }}>
         {g.enough
-          ? "Fiyat kıran ve yayından kalkan ilanlar, satıcı beklentisi ile piyasanın kabul ettiği fiyat arasındaki farkı gösterir. Kalkanların bir kısmı satılmadan geri çekilmiş olabilir - kesin satış fiyatı değildir."
+          ? R
+            ? "Kira kıran ve yayından kalkan ilanlar, ev sahibi beklentisi ile kiracının kabul ettiği kira arasındaki farkı gösterir. Kalkanların bir kısmı kiralanmadan geri çekilmiş olabilir - kesin kira değildir."
+            : "Fiyat kıran ve yayından kalkan ilanlar, satıcı beklentisi ile piyasanın kabul ettiği fiyat arasındaki farkı gösterir. Kalkanların bir kısmı satılmadan geri çekilmiş olabilir - kesin satış fiyatı değildir."
           : "Henüz yeterli sinyal yok (en az 5 fiyat kıran ya da yayından kalkan ilan). Aynı aramayı tek sayfa ve filtresiz olarak 1-2 haftada bir yeniden yapıştırın - fiyat kıran ve yayından kalkan ilanlar birikir; piyasanın gerçekte kabul ettiği fiyat buradan okunur."}
       </p>
     </div>
@@ -308,7 +359,19 @@ export function NeighborhoodAnalysisTab({
   notify,
 }) {
   const options = useMemo(() => neighborhoodOptions(regionPrices), [regionPrices]);
-  const districts = useMemo(() => districtOptions(regionPrices), [regionPrices]);
+  const [mode, setModeState] = useState(readMode);
+  const setMode = (m) => {
+    setModeState(m);
+    try {
+      sessionStorage.setItem(MODE_KEY, m);
+    } catch {
+      // sadece kolaylık
+    }
+  };
+  const allDistricts = useMemo(() => districtOptions(regionPrices), [regionPrices]);
+  const districts = allDistricts.filter(
+    (o) => (mode === "kiralik" ? o.rentCount : o.saleCount) >= 2,
+  );
   const [selected, setSelected] = useState(readSelected);
   const [adding, setAdding] = useState(null);
   const select = (key) => {
@@ -331,11 +394,19 @@ export function NeighborhoodAnalysisTab({
   const a = useMemo(
     () =>
       option
-        ? analyzeNeighborhood({ option, properties, marketIndex, factors, offers, prospects })
+        ? analyzeNeighborhood({
+            option,
+            mode,
+            properties,
+            marketIndex,
+            factors,
+            offers,
+            prospects,
+          })
         : null,
     // factors her çizimde yeni nesne - içeriği değişmedikçe yeniden hesaplanmasın
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [option, properties, offers, prospects, marketIndex, JSON.stringify(factors)],
+    [option, mode, properties, offers, prospects, marketIndex, JSON.stringify(factors)],
   );
 
   const openReport = () => {
@@ -366,6 +437,26 @@ export function NeighborhoodAnalysisTab({
       </p>
 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+        <div role="group" aria-label="Rapor türü" style={{ display: "flex", gap: 4 }}>
+          {[
+            ["satilik", "Satılık"],
+            ["kiralik", "Kiralık"],
+          ].map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={mode === id}
+              onClick={() => setMode(id)}
+              style={
+                mode === id
+                  ? { background: "var(--fill-accent)", color: "var(--on-accent)", border: "none" }
+                  : undefined
+              }
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         {options.length > 0 && (
           <select
             value={adding === "new" ? "__new__" : option?.key || ""}
@@ -392,7 +483,9 @@ export function NeighborhoodAnalysisTab({
               <optgroup label="İlçe raporu">
                 {districts.map((o) => (
                   <option key={o.key} value={o.key}>
-                    {o.district} - tüm ilçe ({o.saleParts.length} mahalle) · {o.propertyType}
+                    {o.district} - tüm ilçe (
+                    {(mode === "kiralik" ? o.rentParts : o.saleParts).length} mahalle) ·{" "}
+                    {o.propertyType}
                   </option>
                 ))}
               </optgroup>
@@ -468,6 +561,7 @@ export function NeighborhoodAnalysisTab({
           a={a}
           agent={agent}
           onReport={openReport}
+          onSwitchMode={() => setMode(mode === "kiralik" ? "satilik" : "kiralik")}
           onUpdate={() => {
             setAdding("update");
             window.scrollTo({ top: 0, behavior: "smooth" });
@@ -481,14 +575,18 @@ export function NeighborhoodAnalysisTab({
 const daysSince = (d) =>
   d ? Math.floor((Date.now() - new Date(`${String(d).slice(0, 10)}T00:00:00`)) / 86400000) : 0;
 
-function Analysis({ a, agent, onReport, onUpdate }) {
+function Analysis({ a, agent, onReport, onUpdate, onSwitchMode }) {
+  const R = a.isRent;
   const o = a.option;
   const c = a.confidence;
   // Piyasa Analizi'ndeki kuralın aynısı: 30 günü geçen veriyle müşteriye bir şey
   // gitmeden önce danışmana sorulur (ilan fiyatları yüksek enflasyonda hızlı kayıyor).
-  const saleAge = a.asOf ? daysSince(a.asOf) : 0;
-  const rentAge = a.rent?.asOf ? daysSince(a.rent.asOf) : 0;
-  const staleDays = Math.max(saleAge, rentAge);
+  const primAge = a.asOf ? daysSince(a.asOf) : 0;
+  const sec = R ? a.sale : a.rent;
+  const secAge = sec?.asOf ? daysSince(sec.asOf) : 0;
+  const staleDays = Math.max(primAge, secAge);
+  const saleAge = R ? secAge : primAge;
+  const rentAge = R ? primAge : secAge;
   const stale = staleDays > REGION_STALE_DAYS;
   const [pending, setPending] = useState(null);
   const sendWhatsApp = () =>
@@ -510,6 +608,7 @@ function Analysis({ a, agent, onReport, onUpdate }) {
     warning: "var(--text-warning)",
     danger: "var(--text-danger)",
   }[c.tone];
+  // Ana veri var mı (satılık raporda satılık, kiralık raporda kiralık ilanlar).
   const hasSale = !!a.medianUnit;
   const area = areaWord(o);
 
@@ -519,6 +618,7 @@ function Analysis({ a, agent, onReport, onUpdate }) {
         <div className="val-region-title" style={{ marginBottom: 12 }}>
           <i className="ti ti-map-pin" aria-hidden="true" />
           <b>{placeTitle(o)}</b>
+          <span>{R ? "Kiralık" : "Satılık"}</span>
           {o.isDistrict ? (
             <span>{a.byNeighborhood.length} mahalle</span>
           ) : (
@@ -611,14 +711,22 @@ function Analysis({ a, agent, onReport, onUpdate }) {
         {!hasSale ? (
           <p style={{ fontSize: 13, color: "var(--text-muted)", margin: 0 }}>
             {o.isDistrict
-              ? `Bu ilçede son ${REGION_STALE_DAYS} günde güncellenmiş satılık mahalle verisi yok. İlçe genelinde aramayı yeniden yapıştırın.`
-              : "Bu mahalle için satılık ilan verisi yok (sadece kiralık kayıtlı). Satılık aramayı da yapıştırın."}
+              ? `Bu ilçede son ${REGION_STALE_DAYS} günde güncellenmiş ${R ? "kiralık" : "satılık"} mahalle verisi yok. İlçe genelinde ${R ? "kiralık " : ""}aramayı yeniden yapıştırın.`
+              : R
+                ? "Bu mahalle için kiralık ilan verisi yok. Sahibinden'de Kiralık seçip aramayı yapıştırın."
+                : "Bu mahalle için satılık ilan verisi yok. Satılık aramayı da yapıştırın."}{" "}
+            {(R ? o.sale?.length || o.saleParts?.length : o.rent?.length || o.rentParts?.length) >
+              0 && (
+              <button type="button" style={{ fontSize: 12.5 }} onClick={onSwitchMode}>
+                {R ? "Satılık raporunu aç" : "Kiralık raporunu aç"}
+              </button>
+            )}
           </p>
         ) : (
           <>
             <div className="val-stats">
               <div className="val-stat is-main">
-                <span>Ortanca ilan fiyatı</span>
+                <span>{R ? "Ortanca kira (aylık)" : "Ortanca ilan fiyatı"}</span>
                 <b>{fmtUnit(a.medianUnit)}</b>
                 <small>
                   {a.todayUnit
@@ -644,16 +752,29 @@ function Analysis({ a, agent, onReport, onUpdate }) {
                 <div className="val-stat">
                   <span>İlanların orta yarısı</span>
                   <b>
-                    {nf(a.q1 / 1000)}-{nf(a.q3 / 1000)} bin
+                    {short(a.q1)}-{short(a.q3)}
                   </b>
                   <small>TL/m²</small>
+                </div>
+              )}
+              {R && a.sale?.yieldPct && (
+                <div className="val-stat">
+                  <span>Brüt kira getirisi</span>
+                  <b>%{dec(a.sale.yieldPct)}</b>
+                  <small>yıllık · {dec(a.sale.paybackYears)} yılda geri döner</small>
                 </div>
               )}
               {a.medianM2 && (
                 <div className="val-stat">
                   <span>Tipik ilan</span>
                   <b>{nf(a.medianM2)} m²</b>
-                  <small>{a.medianPrice ? formatTL(roundPrice(a.medianPrice)) : ""}</small>
+                  <small>
+                    {a.medianPrice
+                      ? R
+                        ? `${formatTL(roundRent(a.medianPrice))}/ay`
+                        : formatTL(roundPrice(a.medianPrice))
+                      : ""}
+                  </small>
                 </div>
               )}
             </div>
@@ -685,7 +806,7 @@ function Analysis({ a, agent, onReport, onUpdate }) {
       {hasSale && a.isDistrict && a.byNeighborhood.length > 0 && (
         <div style={box}>
           <Head icon="ti-map-2" title="Mahallelere göre" />
-          <GroupRows rows={a.byNeighborhood} overall={a.medianUnit} showPrice />
+          <GroupRows rows={a.byNeighborhood} overall={a.medianUnit} showPrice rent={R} />
           {a.byNeighborhood.some((g) => g.yieldPct) && (
             <div className="val-chips">
               {a.byNeighborhood
@@ -698,8 +819,9 @@ function Analysis({ a, agent, onReport, onUpdate }) {
             </div>
           )}
           <p className="nb-note">
-            Yüzde, mahallenin m² fiyatının ilçe ortancasından farkıdır. Mahalleler oda ve yaş
-            dağılımı bakımından farklı olabilir - tek bir mahalle için o mahallenin raporunu açın.
+            Yüzde, mahallenin {R ? "m² kirasının" : "m² fiyatının"} ilçe ortancasından farkıdır.
+            Mahalleler oda ve yaş dağılımı bakımından farklı olabilir - tek bir mahalle için o
+            mahallenin raporunu açın.
             {a.staleParts.length > 0 &&
               ` Verisi ${REGION_STALE_DAYS} günden eski olduğu için dahil edilmeyen: ${a.staleParts.map((p) => p.neighborhood).join(", ")}.`}
           </p>
@@ -708,7 +830,10 @@ function Analysis({ a, agent, onReport, onUpdate }) {
 
       {hasSale && a.histogram.length > 0 && (
         <div style={box}>
-          <Head icon="ti-chart-bar" title="m² fiyatlarının dağılımı" />
+          <Head
+            icon="ti-chart-bar"
+            title={R ? "m² kiralarının dağılımı" : "m² fiyatlarının dağılımı"}
+          />
           <div className="val-hist nb-hist">
             {(() => {
               const max = Math.max(1, ...a.histogram.map((b) => b.count));
@@ -724,7 +849,7 @@ function Analysis({ a, agent, onReport, onUpdate }) {
                     <span className="val-hist-bar">
                       <span style={{ height: `${(b.count / max) * 100}%` }} />
                     </span>
-                    <span className="val-hist-label">{nf(b.from / 1000)} bin</span>
+                    <span className="val-hist-label">{short(b.from)}</span>
                   </div>
                 );
               });
@@ -742,7 +867,7 @@ function Analysis({ a, agent, onReport, onUpdate }) {
       {hasSale && a.byRooms.length > 0 && (
         <div style={box}>
           <Head icon="ti-layout-grid" title="Oda sayısına göre" />
-          <GroupRows rows={a.byRooms} overall={a.medianUnit} showPrice />
+          <GroupRows rows={a.byRooms} overall={a.medianUnit} showPrice rent={R} />
         </div>
       )}
 
@@ -763,15 +888,17 @@ function Analysis({ a, agent, onReport, onUpdate }) {
             <div style={box}>
               <Head icon="ti-ruler-measure" title="Büyüklüğe göre" />
               <GroupRows rows={a.byArea} overall={a.medianUnit} />
-              <p className="nb-note">Büyük dairelerde m² fiyatı genelde düşer.</p>
+              <p className="nb-note">
+                Büyük dairelerde m² {R ? "kirası" : "fiyatı"} genelde düşer.
+              </p>
             </div>
           )}
         </div>
       )}
       {hasSale && (
         <p className="nb-note" style={{ margin: "-4px 0 12px" }}>
-          Soluk satırlar {MIN_GROUP} ilandan azdır - ortancası tek tük ilana dayanır. Yüzde, grubun
-          m² fiyatının {area} ortancasından farkıdır.
+          Soluk satırlar {MIN_GROUP} ilandan azdır - ortancası tek tük ilana dayanır. Yüzde, grubun{" "}
+          {R ? "m² kirasının" : "m² fiyatının"} {area} ortancasından farkıdır.
         </p>
       )}
 
@@ -833,7 +960,7 @@ function Analysis({ a, agent, onReport, onUpdate }) {
             <p className="nb-note">
               {a.days.tracked
                 ? `Yayın süresi ilanın ilk görüldüğü günden sayılır (takip ${fmtDate(a.days.trackedSince)} tarihinden beri). Sahibinden'deki tarih ilan yenilenince değiştiği için ona bakılmaz.`
-                : `Sahibinden'deki tarih ilan yenilenince değişir - bu sayı "evler ${nf(a.days.median)} günde satılıyor" demek değildir. Aynı arama 2 hafta boyunca güncellenince gerçek yayın süresi görünür.`}
+                : `Sahibinden'deki tarih ilan yenilenince değişir - bu sayı "evler ${nf(a.days.median)} günde ${R ? "kiralanıyor" : "satılıyor"}" demek değildir. Aynı arama 2 hafta boyunca güncellenince gerçek yayın süresi görünür.`}
             </p>
           )}
           {!a.moves && (
@@ -851,8 +978,39 @@ function Analysis({ a, agent, onReport, onUpdate }) {
 
       <div className="nb-two">
         <div style={box}>
-          <Head icon="ti-key" title="Kira ve getiri" />
-          {a.rent ? (
+          <Head icon="ti-key" title={R ? "Satış ve getiri" : "Kira ve getiri"} />
+          {R ? (
+            a.sale ? (
+              <div className="val-stats nb-stats-3">
+                <div className="val-stat">
+                  <span>Satılık ilan</span>
+                  <b>{fmtUnit(a.sale.unit)}</b>
+                  <small>
+                    {a.sale.count} ilan · pazarlık sonrası {fmtUnit(a.sale.saleUnit)}
+                  </small>
+                </div>
+                {a.sale.yieldPct && (
+                  <div className="val-stat is-main">
+                    <span>Brüt kira getirisi</span>
+                    <b>%{dec(a.sale.yieldPct)}</b>
+                    <small>yıllık</small>
+                  </div>
+                )}
+                {a.sale.paybackYears && (
+                  <div className="val-stat">
+                    <span>Geri dönüş</span>
+                    <b>{dec(a.sale.paybackYears)} yıl</b>
+                    <small>kirayla</small>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="nb-note" style={{ margin: 0 }}>
+                Aynı {area === "ilçe" ? "ilçenin" : "mahallenin"} satılık arama sonucunu da
+                yapıştırın; brüt kira getirisi ve geri dönüş süresi hesaplanır.
+              </p>
+            )
+          ) : a.rent ? (
             <>
               <div className="val-stats nb-stats-3">
                 <div className="val-stat">
@@ -897,7 +1055,10 @@ function Analysis({ a, agent, onReport, onUpdate }) {
         </div>
 
         <div style={box}>
-          <Head icon="ti-receipt" title="Gerçekleşen satışlarınız" />
+          <Head
+            icon="ti-receipt"
+            title={R ? "Gerçekleşen kiralamalarınız" : "Gerçekleşen satışlarınız"}
+          />
           {a.closed.count > 0 ? (
             <>
               <div className="val-stats nb-stats-3">
@@ -909,7 +1070,7 @@ function Analysis({ a, agent, onReport, onUpdate }) {
                 <div className="val-stat is-main">
                   <span>Ortanca gerçekleşen</span>
                   <b>{fmtUnit(a.closed.medianUnitToday)}</b>
-                  <small>bugüne taşınmış</small>
+                  <small>{R ? "anlaşılan kira, m²" : "bugüne taşınmış"}</small>
                 </div>
                 {a.medianUnit && (
                   <div className="val-stat">
@@ -918,21 +1079,22 @@ function Analysis({ a, agent, onReport, onUpdate }) {
                       {a.closed.medianUnitToday >= a.medianUnit ? "+" : ""}
                       {dec((a.closed.medianUnitToday / a.medianUnit - 1) * 100, 0)}%
                     </b>
-                    <small>gerçek pazarlık</small>
+                    <small>{R ? "kira pazarlığı" : "gerçek pazarlık"}</small>
                   </div>
                 )}
               </div>
               {a.closed.count < 3 && (
                 <p className="nb-note">
-                  Tek tek satış fiyatı başkasının bilgisidir - PDF raporda en az 3 işlem olunca
-                  ortanca olarak görünür.
+                  Tek tek {R ? "kira" : "satış fiyatı"} başkasının bilgisidir - PDF raporda en az 3
+                  işlem olunca ortanca olarak görünür.
                 </p>
               )}
             </>
           ) : (
             <p className="nb-note" style={{ margin: 0 }}>
-              Bu {area}de gerçekleşen fiyatı girilmiş satışınız yok. Portföy "Satıldı" olunca
-              gerçekleşen fiyatı girin - ilan ile gerçek satış arasındaki fark burada ölçülür.
+              {R
+                ? `Bu ${area}de anlaşılan kirası girilmiş kiralamanız yok. Portföy "Kiralandı" olunca anlaşılan kirayı girin - ilandaki kira ile gerçek kira arasındaki fark burada ölçülür.`
+                : `Bu ${area}de gerçekleşen fiyatı girilmiş satışınız yok. Portföy "Satıldı" olunca gerçekleşen fiyatı girin - ilan ile gerçek satış arasındaki fark burada ölçülür.`}
             </p>
           )}
         </div>
@@ -940,7 +1102,10 @@ function Analysis({ a, agent, onReport, onUpdate }) {
 
       {a.portfolio.length > 0 && (
         <div style={box}>
-          <Head icon="ti-building-estate" title={`Bu ${area}deki portföyünüz`} />
+          <Head
+            icon="ti-building-estate"
+            title={`Bu ${area}deki ${R ? "kiralık " : ""}portföyünüz`}
+          />
           <div className="nb-rows">
             {a.portfolio.map(({ property: p, unit, diffPct }) => (
               <div key={p.id} className="nb-row nb-port">
@@ -964,8 +1129,9 @@ function Analysis({ a, agent, onReport, onUpdate }) {
             ))}
           </div>
           <p className="nb-note">
-            Yüzde, ilan m² fiyatınızın {area} ortancasından farkıdır. Yaş, kat ve özellik farkı
-            hesaba katılmaz - tek bir dairenin doğru fiyatı için Piyasa Analizi'ni kullanın.
+            Yüzde, ilan {R ? "m² kiranızın" : "m² fiyatınızın"} {area} ortancasından farkıdır. Yaş,
+            kat ve özellik farkı hesaba katılmaz - tek bir dairenin doğru fiyatı için Piyasa
+            Analizi'ni kullanın.
           </p>
         </div>
       )}

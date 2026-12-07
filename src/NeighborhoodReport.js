@@ -16,6 +16,9 @@ const nf = (n) => new Intl.NumberFormat("tr-TR").format(Math.round(n));
 const unit = (n) => `${nf(n)} TL/m²`;
 const fmtDate = (d) =>
   d ? new Date(`${String(d).slice(0, 10)}T00:00:00`).toLocaleDateString("tr-TR") : "";
+// Kira m² fiyatı birkaç yüz TL - "0 bin" yazmasın.
+const short = (n) => (n >= 10000 ? nf(n / 1000) : nf(n));
+const shortUnit = (n) => (n >= 10000 ? " bin" : "");
 const dec = (n, d = 1) => String(Math.round(n * 10 ** d) / 10 ** d).replace(".", ",");
 
 function histogramSvg(h, medianUnit) {
@@ -31,7 +34,7 @@ function histogramSvg(h, medianUnit) {
       const x = pad.l + i * bw;
       const y = H - pad.b - bh;
       const isMed = medianUnit >= b.from && medianUnit <= b.to;
-      return `<rect x="${(x + 3).toFixed(1)}" y="${y.toFixed(1)}" width="${(bw - 6).toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="${isMed ? "#1d4ed8" : "#bfdbfe"}"/>${b.count ? `<text x="${(x + bw / 2).toFixed(1)}" y="${(y - 3).toFixed(1)}" font-size="10" text-anchor="middle" fill="#374151">${b.count}</text>` : ""}${i % 2 === 0 ? `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 8}" font-size="9.5" text-anchor="middle" fill="#6b7280">${nf(b.from / 1000)}-${nf(b.to / 1000)} bin</text>` : ""}`;
+      return `<rect x="${(x + 3).toFixed(1)}" y="${y.toFixed(1)}" width="${(bw - 6).toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="${isMed ? "#1d4ed8" : "#bfdbfe"}"/>${b.count ? `<text x="${(x + bw / 2).toFixed(1)}" y="${(y - 3).toFixed(1)}" font-size="10" text-anchor="middle" fill="#374151">${b.count}</text>` : ""}${i % 2 === 0 ? `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 8}" font-size="9.5" text-anchor="middle" fill="#6b7280">${short(b.from)}-${short(b.to)}${shortUnit(b.to)}</text>` : ""}`;
     })
     .join("");
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" xmlns="http://www.w3.org/2000/svg">${bars}</svg>`;
@@ -58,15 +61,20 @@ function trendSvg(points) {
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" xmlns="http://www.w3.org/2000/svg"><polygon points="${x(0)},${H - pad.b} ${line} ${x(last)},${H - pad.b}" fill="#dbeafe"/><polyline points="${line}" fill="none" stroke="#1d4ed8" stroke-width="2.5"/>${points.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.medianM2)}" r="3" fill="#fff" stroke="#1d4ed8" stroke-width="2"/>`).join("")}${label(0)}${label(last)}</svg>`;
 }
 
-function groupTable(title, rows, overall, { showPrice = true, diffHead = "Mahalleye göre" } = {}) {
+function groupTable(
+  title,
+  rows,
+  overall,
+  { showPrice = true, diffHead = "Mahalleye göre", rent = false } = {},
+) {
   if (!rows.length) return "";
   const body = rows
     .map((g) => {
       const diff = overall ? (g.unit / overall - 1) * 100 : null;
-      return `<tr${g.thin ? ' class="thin"' : ""}><td>${esc(g.label)}</td><td class="num">${g.count}</td><td class="num">${unit(g.unit)}</td>${showPrice ? `<td class="num">${esc(formatTL(Math.round(g.price / 10000) * 10000))}</td><td class="num">${nf(g.m2)} m²</td>` : ""}<td class="num ${diff > 0 ? "up" : "down"}">${diff == null ? "" : `${diff > 0 ? "+" : ""}${dec(diff, 0)}%`}</td></tr>`;
+      return `<tr${g.thin ? ' class="thin"' : ""}><td>${esc(g.label)}</td><td class="num">${g.count}</td><td class="num">${unit(g.unit)}</td>${showPrice ? `<td class="num">${esc(rent ? `${formatTL(Math.round(g.price / 500) * 500)}/ay` : formatTL(Math.round(g.price / 10000) * 10000))}</td><td class="num">${nf(g.m2)} m²</td>` : ""}<td class="num ${diff > 0 ? "up" : "down"}">${diff == null ? "" : `${diff > 0 ? "+" : ""}${dec(diff, 0)}%`}</td></tr>`;
     })
     .join("");
-  return `<div class="band">${esc(title)}</div><table class="list"><thead><tr><th></th><th class="num">İlan</th><th class="num">Ortanca m² fiyatı</th>${showPrice ? '<th class="num">Ortanca ilan fiyatı</th><th class="num">Ortanca alan</th>' : ""}<th class="num">${esc(diffHead)}</th></tr></thead><tbody>${body}</tbody></table>`;
+  return `<div class="band">${esc(title)}</div><table class="list"><thead><tr><th></th><th class="num">İlan</th><th class="num">${rent ? "Ortanca m² kirası" : "Ortanca m² fiyatı"}</th>${showPrice ? `<th class="num">${rent ? "Ortanca aylık kira" : "Ortanca ilan fiyatı"}</th><th class="num">Ortanca alan</th>` : ""}<th class="num">${esc(diffHead)}</th></tr></thead><tbody>${body}</tbody></table>`;
 }
 
 export function buildNeighborhoodReportHtml({
@@ -78,9 +86,12 @@ export function buildNeighborhoodReportHtml({
 }) {
   const o = a.option;
   const isDistrict = !!a.isDistrict;
+  const R = !!a.isRent;
+  const tOpt = { diffHead: "", rent: R };
   const area = isDistrict ? "ilçe" : "mahalle";
   const diffHead = isDistrict ? "İlçeye göre" : "Mahalleye göre";
-  const reportTitle = isDistrict ? "İlçe Piyasa Raporu" : "Mahalle Piyasa Raporu";
+  const reportTitle = `${isDistrict ? "İlçe" : "Mahalle"} ${R ? "Kira" : "Piyasa"} Raporu`;
+  tOpt.diffHead = diffHead;
   const place = (
     isDistrict ? [`${o.district} ilçesi`, o.city] : [o.neighborhood, o.district, o.city]
   )
@@ -97,7 +108,8 @@ export function buildNeighborhoodReportHtml({
     agent?.name || office
       ? `<div class="agent">${agent?.photoUrl ? `<img src="${esc(agent.photoUrl)}" alt=""/>` : ""}<div><div class="an">${esc(agent?.name || office)}</div>${agent?.title ? `<div class="at">${esc(agent.title)}</div>` : ""}${agent?.name && office ? `<div class="at">${esc(office)}</div>` : ""}<div class="ac">${[agentPhone, agentEmail].filter(Boolean).map(esc).join(" · ")}</div>${licenseNo ? `<div class="at">Yetki belgesi no: ${esc(licenseNo)}</div>` : ""}</div></div>`
       : "";
-  const chart = kfeChart(marketIndex, o.city);
+  // TCMB konut fiyat endeksi satış fiyatı içindir - kira raporuna konmaz.
+  const chart = R ? null : kfeChart(marketIndex, o.city);
   const mv = a.moves;
   const pulse = [
     // Takip yoksa Sahibinden tarihi yenilenmeyle değiştiği için yayın süresi
@@ -114,15 +126,25 @@ export function buildNeighborhoodReportHtml({
     mv?.removedCount != null ? ["Yayından kalkan ilan", `${mv.removedCount}`] : null,
     a.direction ? ["Piyasa yönü", a.direction.label] : null,
   ].filter(Boolean);
-  const rentRows = a.rent
-    ? [
-        ["Ortanca kira", `${nf(a.rent.unit)} TL/m² (aylık)`],
-        ["Tipik aylık kira", formatTL(Math.round(a.rent.monthly / 500) * 500)],
-        a.rent.yieldPct ? ["Brüt kira getirisi", `yıllık %${dec(a.rent.yieldPct)}`] : null,
-        a.rent.paybackYears ? ["Kira ile geri dönüş", `${dec(a.rent.paybackYears)} yıl`] : null,
-        ["Kiralık ilan", `${a.rent.count} ilan · ${fmtDate(a.rent.asOf)}`],
-      ].filter(Boolean)
-    : [];
+  const rentRows = R
+    ? a.sale
+      ? [
+          ["Satılık ilan m² fiyatı", unit(a.sale.unit)],
+          ["Pazarlık sonrası tahmini satış", unit(a.sale.saleUnit)],
+          a.sale.yieldPct ? ["Brüt kira getirisi", `yıllık %${dec(a.sale.yieldPct)}`] : null,
+          a.sale.paybackYears ? ["Kira ile geri dönüş", `${dec(a.sale.paybackYears)} yıl`] : null,
+          ["Satılık ilan", `${a.sale.count} ilan · ${fmtDate(a.sale.asOf)}`],
+        ].filter(Boolean)
+      : []
+    : a.rent
+      ? [
+          ["Ortanca kira", `${nf(a.rent.unit)} TL/m² (aylık)`],
+          ["Tipik aylık kira", formatTL(Math.round(a.rent.monthly / 500) * 500)],
+          a.rent.yieldPct ? ["Brüt kira getirisi", `yıllık %${dec(a.rent.yieldPct)}`] : null,
+          a.rent.paybackYears ? ["Kira ile geri dönüş", `${dec(a.rent.paybackYears)} yıl`] : null,
+          ["Kiralık ilan", `${a.rent.count} ilan · ${fmtDate(a.rent.asOf)}`],
+        ].filter(Boolean)
+      : [];
   // Değer başlığın altında: sağa yaslı ayrı sütundayken PDF'ten metin okuyan
   // araçlar değeri başlığından koparıp sonraki bölüme yazıyordu.
   const metrics = (rows) =>
@@ -188,20 +210,22 @@ table{width:100%;border-collapse:collapse}
 <section class="page">
 ${companySettings?.logoUrl ? `<img class="logo" src="${esc(companySettings.logoUrl)}" alt=""/>` : ""}
 <h1>${reportTitle}</h1>
-<div class="sub">${esc(place)} · Satılık ${esc(o.propertyType || "Konut")}</div>
+<div class="sub">${esc(place)} · ${R ? "Kiralık" : "Satılık"} ${esc(o.propertyType || "Konut")}</div>
 <div class="hero">
-<div class="l">Ortanca ilan m² fiyatı (brüt)</div>
+<div class="l">${R ? "Ortanca aylık kira, m² başına (brüt)" : "Ortanca ilan m² fiyatı (brüt)"}</div>
 <div class="v">${a.medianUnit ? unit(a.medianUnit) : "-"}</div>
 <div class="s">${a.count ? `${a.count} güncel ilandan` : "danışman girişi"} · ${esc(fmtDate(a.asOf))} verisi${a.todayUnit ? ` · TCMB endeksiyle bugün ${unit(a.todayUnit)}` : ""}</div>
 </div>
 <div class="cards">
+${R && a.medianPrice ? `<div class="card"><div class="l">Tipik aylık kira</div><div class="v">${esc(formatTL(Math.round(a.medianPrice / 500) * 500))}</div><div class="s">${a.medianM2 ? `ortanca ${nf(a.medianM2)} m²` : ""}</div></div>` : ""}
+${R && a.sale?.yieldPct ? `<div class="card"><div class="l">Brüt kira getirisi</div><div class="v">yıllık %${dec(a.sale.yieldPct)}</div><div class="s">${dec(a.sale.paybackYears)} yılda geri döner</div></div>` : ""}
 ${a.saleUnit ? `<div class="card"><div class="l">Tahmini satış m² fiyatı</div><div class="v">${unit(a.saleUnit)}</div><div class="s">ilan fiyatından %${dec(a.discount.percent)} pazarlık payı düşülerek</div></div>` : ""}
 ${a.q1 && a.q3 ? `<div class="card"><div class="l">İlanların orta yarısı</div><div class="v">${nf(a.q1)} - ${nf(a.q3)}</div><div class="s">TL/m²</div></div>` : ""}
-${a.medianM2 ? `<div class="card"><div class="l">Tipik ilan</div><div class="v">${nf(a.medianM2)} m²</div><div class="s">${a.medianPrice ? `ortanca ${esc(formatTL(Math.round(a.medianPrice / 10000) * 10000))}` : ""}</div></div>` : ""}
+${!R && a.medianM2 ? `<div class="card"><div class="l">Tipik ilan</div><div class="v">${nf(a.medianM2)} m²</div><div class="s">${a.medianPrice ? `ortanca ${esc(formatTL(Math.round(a.medianPrice / 10000) * 10000))}` : ""}</div></div>` : ""}
 </div>
 ${agentCard}
 ${isDistrict ? `<div class="note">Rapordaki mahalleler (${nbRows.length}): ${esc(nbRows.map((g) => g.label).join(", "))}. Tarih, verisi en eski mahallenin tarihidir.</div>` : ""}
-<div class="note">Rapor tarihi ${esc(today)}. İlan fiyatları istenen fiyattır, gerçekleşen satış fiyatı değildir; tahmini satış fiyatı ilan fiyatından pazarlık payı düşülerek bulunur.</div>
+<div class="note">Rapor tarihi ${esc(today)}. ${R ? "İlandaki kiralar ev sahibinin istediği kiradır, anlaşılan kira değildir. Kira m² fiyatı aylık kiranın brüt alana bölünmesiyle bulunur." : "İlan fiyatları istenen fiyattır, gerçekleşen satış fiyatı değildir; tahmini satış fiyatı ilan fiyatından pazarlık payı düşülerek bulunur."}</div>
 <div class="disc">${esc(disclaimer)}</div>
 ${footer(1)}
 </section>
@@ -209,19 +233,19 @@ ${footer(1)}
 ${
   nbPage
     ? `<section class="page">
-${groupTable("Mahallelere göre", nbRows, a.medianUnit, { diffHead })}
+${groupTable("Mahallelere göre", nbRows, a.medianUnit, tOpt)}
 ${yields.length ? `<div class="band">Mahallelere göre brüt kira getirisi</div>${metrics(yields.map((g) => [g.label, `yıllık %${dec(g.yieldPct)}`]))}` : ""}
-<p class="note">"İlçeye göre" sütunu mahallenin ortanca m² fiyatının ilçe ortancasından farkıdır. Soluk satırlar 3 ilandan azdır. Mahalleler oda ve bina yaşı dağılımı bakımından farklı olabilir; tek bir mahalle için o mahallenin raporu daha doğrudur.</p>
+<p class="note">"İlçeye göre" sütunu mahallenin ortanca ${R ? "m² kirasının" : "m² fiyatının"} ilçe ortancasından farkıdır. Soluk satırlar 3 ilandan azdır. Mahalleler oda ve bina yaşı dağılımı bakımından farklı olabilir; tek bir mahalle için o mahallenin raporu daha doğrudur.</p>
 ${footer(2)}
 </section>
 `
     : ""
 }<section class="page">
-${a.histogram.length ? `<div class="band">m² fiyatlarının dağılımı</div>${histogramSvg(a.histogram, a.medianUnit)}<p class="note">Koyu sütun ${area}nin ortanca m² fiyatının bulunduğu aralık. Uç değerdeki ${a.outliers ? `${a.outliers} ilan` : "ilanlar"} hesaba katılmadı.</p>` : ""}
-${groupTable("Oda sayısına göre", a.byRooms, a.medianUnit, { diffHead })}
-${groupTable("Bina yaşına göre", a.byAge, a.medianUnit, { showPrice: false, diffHead })}
-${groupTable("Daire büyüklüğüne göre", a.byArea, a.medianUnit, { showPrice: false, diffHead })}
-<p class="note">Soluk satırlar 3 ilandan azdır, ortancası tek tük ilana dayanır. "${diffHead}" sütunu grubun m² fiyatının ${area} ortancasından farkıdır.${a.byAge.some((g) => g.mixAdjusted) ? " Bina yaşı tablosu oda tipine göre düzeltilmiştir: küçük dairelerin m² fiyatı yüksek olduğundan, 1+1 ağırlıklı bir yaş grubu aksi halde olduğundan pahalı görünürdü." : ""}</p>
+${a.histogram.length ? `<div class="band">${R ? "m² kiralarının dağılımı" : "m² fiyatlarının dağılımı"}</div>${histogramSvg(a.histogram, a.medianUnit)}<p class="note">Koyu sütun ${area}nin ortanca ${R ? "m² kirasının" : "m² fiyatının"} bulunduğu aralık. Uç değerdeki ${a.outliers ? `${a.outliers} ilan` : "ilanlar"} hesaba katılmadı.</p>` : ""}
+${groupTable("Oda sayısına göre", a.byRooms, a.medianUnit, tOpt)}
+${groupTable("Bina yaşına göre", a.byAge, a.medianUnit, { ...tOpt, showPrice: false })}
+${groupTable("Daire büyüklüğüne göre", a.byArea, a.medianUnit, { ...tOpt, showPrice: false })}
+<p class="note">Soluk satırlar 3 ilandan azdır, ortancası tek tük ilana dayanır. "${diffHead}" sütunu grubun ${R ? "m² kirasının" : "m² fiyatının"} ${area} ortancasından farkıdır.${a.byAge.some((g) => g.mixAdjusted) ? " Bina yaşı tablosu oda tipine göre düzeltilmiştir: küçük dairelerin m² fiyatı yüksek olduğundan, 1+1 ağırlıklı bir yaş grubu aksi halde olduğundan pahalı görünürdü." : ""}</p>
 ${footer(2 + nbPage)}
 </section>
 ${
@@ -230,12 +254,18 @@ ${
 ${hist ? `<div class="band">Mahallenin fiyat geçmişi</div>${hist}${histChanges.length ? metrics(histChanges) : ""}<p class="note">Her nokta bir güncellemedeki ortanca ilan m² fiyatıdır (${tr.points.length} güncelleme). Mahalle ortancası ilanların oda dağılımı değişince de kayabilir; oda tipine göre değişim daha sağlamdır.</p>` : ""}
 ${pulse.length ? `<div class="band">Piyasa nabzı</div>${metrics(pulse)}${a.direction ? `<p class="note">Piyasa yönü son iki ilan güncellemesinin karşılaştırmasından çıkarılır: ${esc(a.direction.why)}.</p>` : ""}` : ""}
 ${page4 ? `${footer(3 + nbPage)}</section><section class="page">` : ""}
-${rentRows.length ? `<div class="band">Kira ve getiri</div>${metrics(rentRows)}<p class="note">Getiri, ortanca kiranın tahmini satış m² fiyatına oranıdır; aidat, vergi ve boş kalma süresi düşülmemiştir.</p>` : ""}
+${rentRows.length ? `<div class="band">${R ? "Satış ve getiri" : "Kira ve getiri"}</div>${metrics(rentRows)}<p class="note">Getiri, ortanca kiranın tahmini satış m² fiyatına oranıdır; aidat, vergi ve boş kalma süresi düşülmemiştir.</p>` : ""}
 ${
   a.closed.count >= 3
-    ? `<div class="band">Gerçekleşen satışlar</div>${metrics([
-        ["Ofisin bölgedeki satışları (son 2 yıl)", `${a.closed.count} işlem`],
-        ["Ortanca gerçekleşen m² fiyatı (bugüne taşınmış)", unit(a.closed.medianUnitToday)],
+    ? `<div class="band">${R ? "Gerçekleşen kiralamalar" : "Gerçekleşen satışlar"}</div>${metrics([
+        [
+          `Ofisin bölgedeki ${R ? "kiralamaları" : "satışları"} (son 2 yıl)`,
+          `${a.closed.count} işlem`,
+        ],
+        [
+          R ? "Ortanca anlaşılan kira, m²" : "Ortanca gerçekleşen m² fiyatı (bugüne taşınmış)",
+          unit(a.closed.medianUnitToday),
+        ],
       ])}`
     : ""
 }
