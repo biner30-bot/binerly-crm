@@ -88,6 +88,74 @@ export function neighborhoodOptions(regions) {
   );
 }
 
+// İlçe raporu: ilçede kayıtlı en az 2 mahalle varsa ilçe geneli seçeneği.
+// Veri yine mahalle mahalle tutulur (ilçe genelinde yapıştırılan arama zaten
+// mahallelere ayrılarak kaydedilir). 30 günden eski mahalle müşteri raporuna
+// girmez - tek mahalle raporundaki kuralın aynısı; rapordan düşülür ve listelenir.
+const latestAsOf = (records) =>
+  records.reduce((m, r) => (String(r.asOf || "") > m ? String(r.asOf || "") : m), "");
+export function districtOptions(regions) {
+  const parts = neighborhoodOptions(regions);
+  const map = new Map();
+  for (const p of parts) {
+    if (!p.district) continue;
+    const key = [
+      "ilce",
+      normalizePlace(p.city),
+      normalizePlace(p.district),
+      String(p.propertyType || "Daire").toLocaleLowerCase("tr"),
+    ].join("|");
+    const o = map.get(key) || {
+      key,
+      isDistrict: true,
+      city: p.city,
+      district: p.district,
+      neighborhood: "",
+      propertyType: p.propertyType,
+      parts: [],
+      latest: null,
+    };
+    o.parts.push(p);
+    if (!o.latest || String(p.latest || "") > String(o.latest)) o.latest = p.latest;
+    map.set(key, o);
+  }
+  return [...map.values()]
+    .filter((o) => o.parts.filter((p) => p.sale.length).length >= 2)
+    .map((o) => {
+      const fresh = (records) =>
+        records.length && regionAgeDays({ asOf: latestAsOf(records) }) <= REGION_STALE_DAYS;
+      const saleParts = o.parts.filter((p) => fresh(p.sale));
+      return {
+        ...o,
+        saleParts,
+        rentParts: o.parts.filter((p) => fresh(p.rent)),
+        staleParts: o.parts
+          .filter((p) => p.sale.length && !fresh(p.sale))
+          .map((p) => ({ neighborhood: p.neighborhood, asOf: latestAsOf(p.sale) })),
+        sale: saleParts.flatMap((p) => p.sale),
+        rent: o.parts.filter((p) => fresh(p.rent)).flatMap((p) => p.rent),
+      };
+    })
+    .sort((a, b) => String(a.district).localeCompare(String(b.district), "tr"));
+}
+
+// Mahalle mahalle birleştirip toplar - birleştirme penceresi her mahallenin
+// kendi en yeni kaydına göre işler (yoksa ilçede en yeni mahalle diğerlerini
+// pencere dışına iterdi).
+function combineParts(groups) {
+  const parts = groups.map((records) => combine(records)).filter((c) => c.latest);
+  if (!parts.length) return { listings: [], latest: null, used: [], oldest: null };
+  const byAsOf = [...parts].sort((a, b) =>
+    String(a.latest.asOf || "").localeCompare(String(b.latest.asOf || "")),
+  );
+  return {
+    listings: parts.flatMap((c) => c.listings),
+    latest: byAsOf[byAsOf.length - 1].latest,
+    oldest: byAsOf[0].latest,
+    used: parts.flatMap((c) => c.used),
+  };
+}
+
 // Aynı mahallenin kayıtlarını ilan numarasıyla birleştirir; yeni kayıttaki
 // fiyat eskisini ezer (sıra eskiden yeniye).
 function combine(records) {
@@ -205,11 +273,17 @@ export function analyzeNeighborhood({
   offers = [],
   prospects = [],
 }) {
-  const sale = combine(option.sale);
-  const rent = combine(option.rent);
+  const isDistrict = !!option.isDistrict;
+  const sale = isDistrict
+    ? combineParts(option.saleParts.map((p) => p.sale))
+    : combine(option.sale);
+  const rent = isDistrict
+    ? combineParts(option.rentParts.map((p) => p.rent))
+    : combine(option.rent);
   const { kept, outliers } = clean(sale.listings);
   const units = kept.map((l) => l.unit).sort((a, b) => a - b);
-  const asOf = sale.latest?.asOf || rent.latest?.asOf || null;
+  // İlçede tarih en eski dahil mahallenin verisi - rapordaki tarih abartılmasın.
+  const asOf = (isDistrict ? sale.oldest?.asOf : sale.latest?.asOf) || rent.latest?.asOf || null;
   const manual = !kept.length && sale.latest?.source === "elle" ? sale.latest : null;
 
   const idx = indexFactor(marketIndex || [], option.city, asOf);
@@ -224,7 +298,9 @@ export function analyzeNeighborhood({
   const saleUnit = medianUnit ? medianUnit * (1 - discount.percent / 100) : null;
 
   const ref = asOf || new Date().toISOString().slice(0, 10);
-  const history = mergeHistory(option.sale);
+  // Farklı mahallelerin geçmişi tek seride anlamsız (gün gün hangi mahalle
+  // yapıştırıldıysa ortanca ona kayar) - ilçede geçmiş/trend gösterilmez.
+  const history = isDistrict ? [] : mergeHistory(option.sale);
   const trackedSince = history.length ? history[0].asOf : null;
   const trackedDays = trackedSince ? dayDiff(trackedSince, ref) : 0;
   // Sahibinden tarihi ilan yenilenince değişir; gerçek yayın süresi ancak takip
@@ -293,15 +369,30 @@ export function analyzeNeighborhood({
       }
     : null;
 
-  const closed = closedTransactions(
-    properties,
-    { neighborhood: option.neighborhood, propertyType: option.propertyType },
-    "satilik",
-    marketIndex,
-  );
+  const closed = isDistrict
+    ? (() => {
+        const items = option.saleParts.flatMap(
+          (p) =>
+            closedTransactions(
+              properties,
+              { neighborhood: p.neighborhood, propertyType: option.propertyType },
+              "satilik",
+              marketIndex,
+            ).items,
+        );
+        const u = items.map((r) => r.unitToday).sort((a, b) => a - b);
+        return { count: items.length, items, medianUnitToday: u.length ? pct(u, 0.5) : null };
+      })()
+    : closedTransactions(
+        properties,
+        { neighborhood: option.neighborhood, propertyType: option.propertyType },
+        "satilik",
+        marketIndex,
+      );
 
   // Portföydeki aktif satılıklar mahalle ortancasına göre nerede.
   const n = normalizePlace(option.neighborhood);
+  const dn = normalizePlace(option.district);
   const type = String(option.propertyType || "Daire").toLocaleLowerCase("tr");
   const portfolio = medianUnit
     ? properties
@@ -309,7 +400,9 @@ export function analyzeNeighborhood({
           (p) =>
             p.transactionType === "satilik" &&
             ["aktif", "opsiyonlu"].includes(p.status) &&
-            normalizePlace(p.neighborhood) === n &&
+            (isDistrict
+              ? normalizePlace(p.district) === dn
+              : normalizePlace(p.neighborhood) === n) &&
             String(p.propertyType || "Daire").toLocaleLowerCase("tr") === type &&
             Number(p.price) > 0 &&
             Number(p.grossM2) > 0,
@@ -320,13 +413,53 @@ export function analyzeNeighborhood({
         })
     : [];
 
-  const mv = sale.latest?.marketMoves || null;
-  const age = sale.latest ? regionAgeDays(sale.latest) : null;
+  const mv = isDistrict ? null : sale.latest?.marketMoves || null;
+  const age = isDistrict
+    ? sale.oldest
+      ? regionAgeDays(sale.oldest)
+      : null
+    : sale.latest
+      ? regionAgeDays(sale.latest)
+      : null;
+
+  // İlçe raporunun asıl katkısı: mahalleler yan yana.
+  const byNeighborhood = isDistrict
+    ? option.saleParts
+        .map((p) => {
+          const c = combine(p.sale);
+          const rows = clean(c.listings).kept;
+          if (!rows.length) return null;
+          const stats = groupStats(rows);
+          const rp = option.rentParts.find((x) => x.key === p.key);
+          const rentRows = rp ? clean(combine(rp.rent).listings).kept : [];
+          const rentU = rentRows.length >= MIN_GROUP ? median(rentRows.map((l) => l.unit)) : null;
+          const saleU = stats.unit * (1 - discount.percent / 100);
+          return {
+            label: p.neighborhood,
+            ...stats,
+            asOf: c.latest?.asOf || null,
+            yieldPct: rentU ? ((rentU * 12) / saleU) * 100 : null,
+          };
+        })
+        .filter(Boolean)
+        .sort((x, y) => y.unit - x.unit)
+    : [];
 
   // Güven: ilan sayısı, verinin tazeliği, yaşı bilinen ilan oranı, gerçek satış.
   const reasons = [];
   const tips = [];
   let score = 0;
+  if (isDistrict) {
+    reasons.push(`${byNeighborhood.length} mahalle`);
+    if (option.staleParts.length)
+      tips.push(
+        `${option.staleParts.map((p) => p.neighborhood).join(", ")}: verisi ${REGION_STALE_DAYS} günden eski, rapora alınmadı - bu mahalleleri güncelleyin.`,
+      );
+    if (byNeighborhood.some((g) => g.thin))
+      tips.push(
+        `${byNeighborhood.filter((g) => g.thin).length} mahallede ${MIN_GROUP}'ten az ilan var - ilçe genelinde (mahalle seçmeden) tüm sayfaları yapıştırın.`,
+      );
+  }
   if (kept.length >= 30) {
     score += 2;
     reasons.push(`${kept.length} ilan`);
@@ -363,11 +496,14 @@ export function analyzeNeighborhood({
       'Portföy "Satıldı" olunca gerçekleşen fiyatı girin - ilan fiyatı ile gerçek satış arasındaki fark ölçülür.',
     );
   }
-  if (history.length < 2)
+  if (!isDistrict && history.length < 2)
     tips.push(
       "Aynı aramayı 1-2 haftada bir yeniden yapıştırın - mahallenin fiyat geçmişi ve ilanların gerçek yayın süresi birikir.",
     );
-  if (!rentInfo) tips.push("Kira getirisi için aynı mahallenin kiralık aramasını da yapıştırın.");
+  if (!rentInfo)
+    tips.push(
+      `Kira getirisi için aynı ${isDistrict ? "ilçenin" : "mahallenin"} kiralık aramasını da yapıştırın.`,
+    );
   const confidence =
     score >= 4
       ? { level: "Yüksek", tone: "success" }
@@ -410,10 +546,18 @@ export function analyzeNeighborhood({
           total: days.length,
         }
       : null,
-    trend: trendOf(history, option.rent),
+    trend: isDistrict ? null : trendOf(history, option.rent),
+    isDistrict,
+    byNeighborhood,
+    staleParts: option.staleParts || [],
     moves: mv && mv.comparedWith > 0 ? mv : null,
     signals: marketClearingSignals(
-      [...option.sale, prospectSignalRecord(prospects, option, asOf)],
+      [
+        ...option.sale,
+        ...(isDistrict
+          ? option.saleParts.map((p) => prospectSignalRecord(prospects, p, asOf))
+          : [prospectSignalRecord(prospects, option, asOf)]),
+      ],
       asOf,
     ),
     direction: marketDirection(mv),

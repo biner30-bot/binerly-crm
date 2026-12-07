@@ -9,6 +9,7 @@ import {
 } from "./priceEstimate";
 import {
   analyzeNeighborhood,
+  districtOptions,
   MIN_GROUP,
   NEIGHBORHOOD_SELECTED_KEY,
   neighborhoodOptions,
@@ -16,7 +17,7 @@ import {
 import { buildNeighborhoodReportHtml } from "./NeighborhoodReport";
 
 const DISCLAIMER =
-  "Bu rapor, mahalledeki güncel ilan fiyatlarından hazırlanan otomatik bir piyasa özetidir; Sermaye Piyasası Kurulu (SPK) mevzuatı kapsamında lisanslı değerleme uzmanınca hazırlanan bir gayrimenkul değerleme raporu DEĞİLDİR. Tek bir dairenin değeri için o daireye özel piyasa analizi yapılmalıdır.";
+  "Bu rapor, bölgedeki güncel ilan fiyatlarından hazırlanan otomatik bir piyasa özetidir; Sermaye Piyasası Kurulu (SPK) mevzuatı kapsamında lisanslı değerleme uzmanınca hazırlanan bir gayrimenkul değerleme raporu DEĞİLDİR. Tek bir dairenin değeri için o daireye özel piyasa analizi yapılmalıdır.";
 
 const SELECTED_KEY = NEIGHBORHOOD_SELECTED_KEY;
 const nf = (n) => new Intl.NumberFormat("tr-TR").format(Math.round(n));
@@ -83,10 +84,14 @@ function GroupRows({ rows, overall, showPrice }) {
   );
 }
 
+// İlçe raporunda yer adı ve karşılaştırma kelimesi değişir.
+export const placeTitle = (o) => (o.isDistrict ? `${o.district} (ilçe geneli)` : o.neighborhood);
+export const areaWord = (o) => (o.isDistrict ? "ilçe" : "mahalle");
+
 function whatsappText(a, agentName) {
   const o = a.option;
   const lines = [
-    `${o.neighborhood}${o.district ? ` (${o.district})` : ""} - satılık ${String(o.propertyType || "daire").toLocaleLowerCase("tr")} piyasası, ${fmtDate(a.asOf)}`,
+    `${o.isDistrict ? `${o.district} ilçesi` : `${o.neighborhood}${o.district ? ` (${o.district})` : ""}`} - satılık ${String(o.propertyType || "daire").toLocaleLowerCase("tr")} piyasası, ${fmtDate(a.asOf)}`,
     "",
     a.medianUnit && `Ortanca ilan fiyatı: ${fmtUnit(a.medianUnit)}`,
     a.saleUnit && `Tahmini satış fiyatı: ${fmtUnit(a.saleUnit)} (pazarlık payı düşülerek)`,
@@ -97,6 +102,13 @@ function whatsappText(a, agentName) {
       .filter((g) => !g.thin)
       .slice(0, 4)
       .map((g) => `${g.label}: ortanca ${formatTL(roundPrice(g.price))} (${fmtUnit(g.unit)})`),
+    ...(a.isDistrict
+      ? [
+          "",
+          "Mahallelere göre (m² ilan fiyatı):",
+          ...a.byNeighborhood.filter((g) => !g.thin).map((g) => `${g.label}: ${fmtUnit(g.unit)}`),
+        ]
+      : []),
     a.days?.tracked && `İlanlar ortanca en az ${nf(a.days.median)} gündür yayında`,
     a.trend?.enough && a.trend.total.pct != null
       ? `${fmtDate(a.trend.total.from)} tarihinden bu yana m² fiyatı: ${a.trend.total.pct >= 0 ? "+" : ""}%${dec(a.trend.total.pct)}`
@@ -296,6 +308,7 @@ export function NeighborhoodAnalysisTab({
   notify,
 }) {
   const options = useMemo(() => neighborhoodOptions(regionPrices), [regionPrices]);
+  const districts = useMemo(() => districtOptions(regionPrices), [regionPrices]);
   const [selected, setSelected] = useState(readSelected);
   const [adding, setAdding] = useState(null);
   const select = (key) => {
@@ -306,7 +319,11 @@ export function NeighborhoodAnalysisTab({
       // sadece kolaylık
     }
   };
-  const option = options.find((o) => o.key === selected) || options[0] || null;
+  const option =
+    districts.find((o) => o.key === selected) ||
+    options.find((o) => o.key === selected) ||
+    options[0] ||
+    null;
   const factors = {
     ...AVM_FACTOR_DEFAULTS,
     ...(companySettings?.realEstateSettings?.avmFactors || {}),
@@ -361,14 +378,25 @@ export function NeighborhoodAnalysisTab({
               setAdding(null);
             }}
             style={{ flex: "1 1 260px", maxWidth: 460 }}
-            aria-label="Mahalle"
+            aria-label="Mahalle veya ilçe"
           >
-            {options.map((o) => (
-              <option key={o.key} value={o.key}>
-                {o.neighborhood}
-                {o.district ? ` - ${o.district}` : ""} · {o.propertyType} · {fmtDate(o.latest)}
-              </option>
-            ))}
+            <optgroup label="Mahalle">
+              {options.map((o) => (
+                <option key={o.key} value={o.key}>
+                  {o.neighborhood}
+                  {o.district ? ` - ${o.district}` : ""} · {o.propertyType} · {fmtDate(o.latest)}
+                </option>
+              ))}
+            </optgroup>
+            {districts.length > 0 && (
+              <optgroup label="İlçe raporu">
+                {districts.map((o) => (
+                  <option key={o.key} value={o.key}>
+                    {o.district} - tüm ilçe ({o.saleParts.length} mahalle) · {o.propertyType}
+                  </option>
+                ))}
+              </optgroup>
+            )}
             <option value="__new__">+ Yeni mahalle ekle</option>
           </select>
         )}
@@ -394,7 +422,13 @@ export function NeighborhoodAnalysisTab({
       {(adding || options.length === 0) && (
         <div style={box}>
           <p style={{ fontSize: 12.5, color: "var(--text-secondary)", margin: "0 0 8px" }}>
-            {adding === "update" && option ? (
+            {adding === "update" && option?.isDistrict ? (
+              <>
+                <b>{option.district}</b> için Sahibinden'de ilçeyi seçip mahalle seçmeden arayın,
+                tüm sayfaları yapıştırın - ilanlar mahallelere kendiliğinden ayrılır ve her mahalle
+                ayrı güncellenir.
+              </>
+            ) : adding === "update" && option ? (
               <>
                 <b>{option.neighborhood}</b> için Sahibinden'deki aynı aramayı yeniden açıp
                 yapıştırın. Her güncelleme mahallenin fiyat geçmişine bir nokta ekler ve ilanların
@@ -405,6 +439,8 @@ export function NeighborhoodAnalysisTab({
                 Sahibinden'de yeni mahalleyi ve emlak tipini seçip arama sonucunu (liste görünümü)
                 Ctrl+A, Ctrl+C ile kopyalayıp yapıştırın. Tüm sayfaları ve kiralık aramayı da
                 eklerseniz sonuç daha doğru olur. Eklenen mahalle Piyasa Analizi'nde de kullanılır.
+                İlçe raporu için mahalle seçmeden ilçe genelinde arayın - ilanlar mahallelere
+                ayrılır, 2 ve üzeri mahalle olunca listede "İlçe raporu" çıkar.
               </>
             )}
           </p>
@@ -475,14 +511,19 @@ function Analysis({ a, agent, onReport, onUpdate }) {
     danger: "var(--text-danger)",
   }[c.tone];
   const hasSale = !!a.medianUnit;
+  const area = areaWord(o);
 
   return (
     <>
       <div className="val-result" style={{ ...box, borderWidth: 1 }}>
         <div className="val-region-title" style={{ marginBottom: 12 }}>
           <i className="ti ti-map-pin" aria-hidden="true" />
-          <b>{o.neighborhood}</b>
-          {o.district && <span>{o.district}</span>}
+          <b>{placeTitle(o)}</b>
+          {o.isDistrict ? (
+            <span>{a.byNeighborhood.length} mahalle</span>
+          ) : (
+            o.district && <span>{o.district}</span>
+          )}
           <span>{o.propertyType}</span>
           {a.asOf && <span>{fmtDate(a.asOf)} verisi</span>}
           <span className={`nb-conf is-${c.tone}`}>
@@ -569,8 +610,9 @@ function Analysis({ a, agent, onReport, onUpdate }) {
 
         {!hasSale ? (
           <p style={{ fontSize: 13, color: "var(--text-muted)", margin: 0 }}>
-            Bu mahalle için satılık ilan verisi yok (sadece kiralık kayıtlı). Satılık aramayı da
-            yapıştırın.
+            {o.isDistrict
+              ? `Bu ilçede son ${REGION_STALE_DAYS} günde güncellenmiş satılık mahalle verisi yok. İlçe genelinde aramayı yeniden yapıştırın.`
+              : "Bu mahalle için satılık ilan verisi yok (sadece kiralık kayıtlı). Satılık aramayı da yapıştırın."}
           </p>
         ) : (
           <>
@@ -624,6 +666,7 @@ function Analysis({ a, agent, onReport, onUpdate }) {
                 <span>
                   Sonucun güvenilirliği: <b>{c.level}</b> - {c.reasons.join(", ")}.
                   {a.sources > 1 &&
+                    !a.isDistrict &&
                     ` Ofisteki ${a.sources} ayrı kayıt ilan numarasıyla birleştirildi (aynı ilan bir kez sayıldı).`}
                 </span>
               </div>
@@ -638,6 +681,30 @@ function Analysis({ a, agent, onReport, onUpdate }) {
           </>
         )}
       </div>
+
+      {hasSale && a.isDistrict && a.byNeighborhood.length > 0 && (
+        <div style={box}>
+          <Head icon="ti-map-2" title="Mahallelere göre" />
+          <GroupRows rows={a.byNeighborhood} overall={a.medianUnit} showPrice />
+          {a.byNeighborhood.some((g) => g.yieldPct) && (
+            <div className="val-chips">
+              {a.byNeighborhood
+                .filter((g) => g.yieldPct)
+                .map((g) => (
+                  <span key={g.label} className="val-chip">
+                    <b>{g.label}</b> kira getirisi %{dec(g.yieldPct)}
+                  </span>
+                ))}
+            </div>
+          )}
+          <p className="nb-note">
+            Yüzde, mahallenin m² fiyatının ilçe ortancasından farkıdır. Mahalleler oda ve yaş
+            dağılımı bakımından farklı olabilir - tek bir mahalle için o mahallenin raporunu açın.
+            {a.staleParts.length > 0 &&
+              ` Verisi ${REGION_STALE_DAYS} günden eski olduğu için dahil edilmeyen: ${a.staleParts.map((p) => p.neighborhood).join(", ")}.`}
+          </p>
+        </div>
+      )}
 
       {hasSale && a.histogram.length > 0 && (
         <div style={box}>
@@ -704,7 +771,7 @@ function Analysis({ a, agent, onReport, onUpdate }) {
       {hasSale && (
         <p className="nb-note" style={{ margin: "-4px 0 12px" }}>
           Soluk satırlar {MIN_GROUP} ilandan azdır - ortancası tek tük ilana dayanır. Yüzde, grubun
-          m² fiyatının mahalle ortancasından farkıdır.
+          m² fiyatının {area} ortancasından farkıdır.
         </p>
       )}
 
@@ -822,8 +889,9 @@ function Analysis({ a, agent, onReport, onUpdate }) {
             </>
           ) : (
             <p className="nb-note" style={{ margin: 0 }}>
-              Aynı mahallenin kiralık arama sonucunu da yapıştırın (yukarıdaki "Güncelle" ile,
-              Sahibinden'de Kiralık seçerek); kira, getiri ve geri dönüş süresi hesaplanır.
+              Aynı {area === "ilçe" ? "ilçenin" : "mahallenin"} kiralık arama sonucunu da yapıştırın
+              (yukarıdaki "Güncelle" ile, Sahibinden'de Kiralık seçerek); kira, getiri ve geri dönüş
+              süresi hesaplanır.
             </p>
           )}
         </div>
@@ -863,7 +931,7 @@ function Analysis({ a, agent, onReport, onUpdate }) {
             </>
           ) : (
             <p className="nb-note" style={{ margin: 0 }}>
-              Bu mahallede gerçekleşen fiyatı girilmiş satışınız yok. Portföy "Satıldı" olunca
+              Bu {area}de gerçekleşen fiyatı girilmiş satışınız yok. Portföy "Satıldı" olunca
               gerçekleşen fiyatı girin - ilan ile gerçek satış arasındaki fark burada ölçülür.
             </p>
           )}
@@ -872,7 +940,7 @@ function Analysis({ a, agent, onReport, onUpdate }) {
 
       {a.portfolio.length > 0 && (
         <div style={box}>
-          <Head icon="ti-building-estate" title="Bu mahalledeki portföyünüz" />
+          <Head icon="ti-building-estate" title={`Bu ${area}deki portföyünüz`} />
           <div className="nb-rows">
             {a.portfolio.map(({ property: p, unit, diffPct }) => (
               <div key={p.id} className="nb-row nb-port">
@@ -896,7 +964,7 @@ function Analysis({ a, agent, onReport, onUpdate }) {
             ))}
           </div>
           <p className="nb-note">
-            Yüzde, ilan m² fiyatınızın mahalle ortancasından farkıdır. Yaş, kat ve özellik farkı
+            Yüzde, ilan m² fiyatınızın {area} ortancasından farkıdır. Yaş, kat ve özellik farkı
             hesaba katılmaz - tek bir dairenin doğru fiyatı için Piyasa Analizi'ni kullanın.
           </p>
         </div>
