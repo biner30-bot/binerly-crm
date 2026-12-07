@@ -9,6 +9,7 @@ import {
   parseSearchPages,
   regionAgeDays,
 } from "./priceEstimate";
+import { parseListingText } from "./realEstate";
 
 // Portföy adayları: Sahibinden'de SAHİBİNDEN (aracısız) satılan ilanlar.
 // Danışman arama sayfasını kendisi yapıştırır; ofis adı olmayan ilanlar
@@ -50,6 +51,68 @@ const listingSearchUrl = (no) =>
 function looksLikeSearch(raw) {
   const t = String(raw || "");
   return /aramanızda/.test(t) && /#\d{7,}/.test(t);
+}
+
+// Danışman çoğu zaman ilanı tek tek açıp arıyor - tek ilan sayfası da kabul edilir.
+function looksLikeDetail(raw) {
+  const t = String(raw || "");
+  return /^İlan No\s*\d{7,}/m.test(t) && /^Kimden/m.test(t);
+}
+
+const TR_MONTHS = [
+  "ocak",
+  "şubat",
+  "mart",
+  "nisan",
+  "mayıs",
+  "haziran",
+  "temmuz",
+  "ağustos",
+  "eylül",
+  "ekim",
+  "kasım",
+  "aralık",
+];
+function trDateIso(s) {
+  const m = String(s || "").match(/(\d{1,2})\s+(\S+)\s+(\d{4})/);
+  if (!m) return null;
+  const mi = TR_MONTHS.indexOf(m[2].toLocaleLowerCase("tr"));
+  if (mi < 0) return null;
+  return `${m[3]}-${String(mi + 1).padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+}
+
+export function prospectFromDetail(raw) {
+  const t = String(raw || "").replace(/\r/g, "");
+  const line = (label) => (t.match(new RegExp(`^${label}(.*)$`, "m")) || [])[1]?.trim() || "";
+  const d = parseListingText(t);
+  const ageRaw = line("Bina Yaşı");
+  const row = {
+    listingNo: d.listingRefs.sahibinden || line("İlan No").replace(/\D/g, ""),
+    title: d.title || "",
+    city: d.city || "",
+    district: d.district || "",
+    neighborhood: d.neighborhood || "",
+    propertyType: d.propertyType || "Daire",
+    transactionType: d.transactionType === "kiralik" ? "kiralik" : "satilik",
+    m2: d.grossM2 ?? d.netM2 ?? null,
+    rooms: d.roomCount || "",
+    ageBand: AGE_BANDS.find((b) => b.label === ageRaw)?.label || null,
+    price: d.price ?? null,
+    listingDate: trDateIso(line("İlan Tarihi")),
+  };
+  return {
+    fromOffice: !/sahibinden/i.test(line("Kimden")),
+    paste: {
+      total: 1,
+      complete: false,
+      scope: {
+        neighborhood: "",
+        transactionType: row.transactionType,
+        propertyType: row.propertyType,
+      },
+      rows: [row],
+    },
+  };
 }
 
 // Yapıştırılan sayfadan sahibinden ilanları - mevcut adaylarla birleştirmek için.
@@ -176,7 +239,13 @@ const fmtDay = (iso) =>
     timeZone: "UTC",
   });
 const fmtAt = (at) =>
-  new Date(at).toLocaleDateString("tr-TR", { day: "numeric", month: "short", year: "numeric" });
+  new Date(at).toLocaleString("tr-TR", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 
 // Takip günü gelmiş açık adaylar. "Aranacak" işaretli ama günü olmayan eski
 // kayıtlar da bugün sayılır (önceki sürümde arama görevi açılınca bu duruma
@@ -272,8 +341,33 @@ export function ProspectsTab({
   const today = todayIso();
 
   const run = async (raw) => {
+    if (!looksLikeSearch(raw) && looksLikeDetail(raw)) {
+      const { fromOffice, paste } = prospectFromDetail(raw);
+      if (fromOffice) {
+        notify("Bu ilan bir emlak ofisine ait - FSBO listesine sadece sahibinden ilanlar eklenir.");
+        return;
+      }
+      const exists = prospects.some((p) => p.listingNo === paste.rows[0].listingNo);
+      setBusy(true);
+      const summary = await onMerge(paste);
+      setBusy(false);
+      if (summary) {
+        setText("");
+        setStatusFilter("acik");
+        setQuery("");
+        notify(
+          exists
+            ? `İlan zaten listede${summary.priceChanged ? " - fiyatı değişmiş, güncellendi" : ", güncellendi"}.`
+            : "İlan eklendi.",
+          "success",
+        );
+      }
+      return;
+    }
     if (!looksLikeSearch(raw)) {
-      notify("Sahibinden arama sonuç sayfası okunamadı - sayfada Ctrl+A, Ctrl+C yapın.");
+      notify(
+        "Sayfa okunamadı - Sahibinden'de ilan sayfasında ya da arama sonuçlarında Ctrl+A, Ctrl+C yapın.",
+      );
       return;
     }
     const res = prospectsFromPaste(raw);
@@ -403,7 +497,7 @@ export function ProspectsTab({
       <div style={box}>
         <p style={{ fontSize: 13, fontWeight: 600, margin: "0 0 6px" }}>
           Sahibinden ilanlarını ekle
-          <InfoTip text="Sahibinden'de mahallenizi seçip 'Kimden: Sahibinden' filtresiyle arayın (filtresiz sayfa da olur - emlak ofisi ilanları ayıklanır), liste görünümünde Ctrl+A, Ctrl+C yapın. Aynı aramayı birkaç günde bir tekrar yapıştırın: fiyatı düşenler ve yayından kalkanlar kendiliğinden işaretlenir." />
+          <InfoTip text="Tek ilan: Sahibinden'de ilan sayfasını açın, Ctrl+A, Ctrl+C yapıp buraya ekleyin. Toplu: mahallenizi 'Kimden: Sahibinden' filtresiyle arayın, liste görünümünde Ctrl+A, Ctrl+C yapın - aynı aramayı birkaç günde bir tekrar yapıştırırsanız fiyatı düşenler ve yayından kalkanlar kendiliğinden işaretlenir." />
         </p>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 6 }}>
           <button
@@ -455,7 +549,7 @@ export function ProspectsTab({
       {list.length === 0 ? (
         <p style={{ fontSize: 13, color: "var(--text-muted)" }}>
           {prospects.length === 0
-            ? "Henüz ilan yok. Yukarıdan Sahibinden arama sayfasını ekleyin."
+            ? "Henüz ilan yok. Yukarıdan Sahibinden ilan sayfasını ya da arama sonuçlarını ekleyin."
             : statusFilter === "takip"
               ? "Bugün aranacak kimse yok. Hiç aranmamış ilanlara göz atabilirsiniz."
               : "Bu filtreye uyan aday yok."}
@@ -549,8 +643,6 @@ function ProspectRow({ p, today, onUpdate, onCreateProperty, onAnalyze, notify, 
     else if (pct <= -5) tags.push({ text: `Piyasanın %${-pct} altında`, tone: "muted" });
     else tags.push({ text: "Piyasa fiyatında", tone: "muted" });
   }
-  if (lastSeenDays != null && lastSeenDays > 14 && !CLOSED.includes(p.status))
-    tags.push({ text: `${lastSeenDays} gündür yapıştırılmadı`, tone: "muted" });
 
   const saveNote = async (entry) => {
     const patch = addCallNote(p, entry);
@@ -606,6 +698,12 @@ function ProspectRow({ p, today, onUpdate, onCreateProperty, onAnalyze, notify, 
               .join(" · ")}
             {p.transactionType === "kiralik" && " · kiralık"}
           </span>
+          <span style={{ display: "block", fontSize: 12, color: "var(--text-muted)" }}>
+            İlan no{" "}
+            <a href={listingSearchUrl(p.listingNo)} target="_blank" rel="noopener noreferrer">
+              {p.listingNo}
+            </a>
+          </span>
           {(p.ownerName || p.ownerPhone) && (
             <span style={{ display: "block", fontSize: 12.5, color: "var(--text-secondary)" }}>
               <i className="ti ti-user" aria-hidden="true" />{" "}
@@ -628,6 +726,52 @@ function ProspectRow({ p, today, onUpdate, onCreateProperty, onAnalyze, notify, 
           </span>
         ))}
       </div>
+
+      {/* Sahibinden'e sunucudan bağlanmak kullanım şartlarına aykırı - aktiflik
+          danışmanın ilanı açıp bakmasıyla (ya da sayfayı yeniden yapıştırmasıyla) işaretlenir. */}
+      {!CLOSED.includes(p.status) && (
+        <div
+          style={{
+            display: "flex",
+            gap: 6,
+            flexWrap: "wrap",
+            alignItems: "center",
+            fontSize: 12,
+            margin: "0 0 8px",
+            color: lastSeenDays != null && lastSeenDays >= 7 ? "#b45309" : "var(--text-muted)",
+          }}
+        >
+          <i className="ti ti-world-check" aria-hidden="true" />
+          <span>
+            {lastSeenDays == null
+              ? "Yayında olduğu kontrol edilmedi"
+              : lastSeenDays === 0
+                ? "Bugün yayındaydı"
+                : `Son kontrol ${fmtDay(p.lastSeen)} (${lastSeenDays} gün önce)`}
+          </span>
+          {lastSeenDays !== 0 && (
+            <>
+              <a href={listingSearchUrl(p.listingNo)} target="_blank" rel="noopener noreferrer">
+                İlana bak
+              </a>
+              <button
+                type="button"
+                style={{ fontSize: 12, padding: "2px 8px" }}
+                onClick={() => onUpdate(p.id, { lastSeen: today })}
+              >
+                Hâlâ yayında
+              </button>
+              <button
+                type="button"
+                style={{ fontSize: 12, padding: "2px 8px" }}
+                onClick={() => onUpdate(p.id, { status: "yayindan_kalkti" })}
+              >
+                Kalkmış
+              </button>
+            </>
+          )}
+        </div>
+      )}
 
       {notes.length > 0 && (
         <div style={{ margin: "0 0 8px", borderLeft: "3px solid var(--border)", paddingLeft: 8 }}>
