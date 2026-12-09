@@ -390,6 +390,9 @@ export default async function handler(req, res) {
           .select("id, transaction_type, status, title, property_type, price, city, district, neighborhood, gross_m2, net_m2, room_count, building_age, floor, total_floors, description, details")
           .eq("user_id", settings.user_id)
           .eq("showcase_visible", true)
+          // Yetki belgesi olmayan ev (danışmanın müşteri için bulduğu ev) ilan edilemez.
+          .not("authorization_start", "is", null)
+          .gt("authorization_months", 0)
           .in("status", ["aktif", "opsiyonlu"])
           .is("deleted_at", null)
           .order("created_at", { ascending: false })

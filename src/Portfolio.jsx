@@ -206,9 +206,9 @@ export function propertyWarnings(p) {
   if (!["taslak", "aktif", "opsiyonlu"].includes(p.status)) return [];
   const warnings = [];
   const auth = authorizationStatus(p);
-  if (!auth) {
-    warnings.push({ tone: "warning", label: "Yetki sözleşmesi girilmedi" });
-  } else if (auth.expired) {
+  // Yetkisiz ev "Müşteri için bulduğum evler"dedir - yetki uyarısı danışmanı uğraştırmasın.
+  if (!auth) return warnings;
+  if (auth.expired) {
     warnings.push({ tone: "danger", label: "Yetki süresi doldu" });
   } else if (!auth.autoRenew && auth.daysLeft <= 30) {
     warnings.push({ tone: "danger", label: `Yetki ${auth.daysLeft} gün içinde bitiyor` });
@@ -340,6 +340,12 @@ export function Portfolio({
   const [txFilter, setTxFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("open");
   const [districtFilter, setDistrictFilter] = useState("all");
+  // Kullanıcı kararı (9 Ara): danışman ayrıca işaretlemesin - yetki tarihi girilmiş
+  // ev "Portföyüm", girilmemiş ev "Müşteri için bulduğum evler" (vitrine çıkmaz).
+  const [ownTab, setOwnTab] = useState(() =>
+    properties.length && !properties.some((p) => authorizationStatus(p)) ? "found" : "own",
+  );
+  const ownCount = properties.filter((p) => !!authorizationStatus(p)).length;
 
   const districts = useMemo(
     () =>
@@ -352,6 +358,7 @@ export function Portfolio({
   const customerById = useMemo(() => new Map(customers.map((c) => [c.id, c])), [customers]);
 
   const filtered = properties
+    .filter((p) => !!authorizationStatus(p) === (ownTab === "own"))
     .filter((p) => txFilter === "all" || p.transactionType === txFilter)
     .filter((p) => {
       if (statusFilter === "all") return true;
@@ -472,6 +479,39 @@ export function Portfolio({
         />
       ) : (
         <>
+          {properties.length > 0 && (
+            <div style={{ marginBottom: 12 }}>
+              <div style={{ display: "flex", gap: 0, borderBottom: "0.5px solid var(--border)" }}>
+                {[
+                  ["own", `Portföyüm (${ownCount})`],
+                  ["found", `Müşteri için bulduğum evler (${properties.length - ownCount})`],
+                ].map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setOwnTab(id)}
+                    style={{
+                      border: "none",
+                      borderBottom:
+                        ownTab === id ? "2px solid var(--fill-accent)" : "2px solid transparent",
+                      borderRadius: 0,
+                      background: "none",
+                      fontWeight: ownTab === id ? 600 : 400,
+                      color: ownTab === id ? "var(--text-primary)" : "var(--text-muted)",
+                      padding: "6px 12px",
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <p style={{ fontSize: 12, color: "var(--text-muted)", margin: "6px 0 0" }}>
+                {ownTab === "own"
+                  ? "Yetki sözleşmesi tarihi girilmiş evleriniz. Vitrinde sadece bunlar yayınlanabilir."
+                  : "Yetki tarihi girilmemiş evler - müşterinize göstermek için kaydettikleriniz. Vitrine çıkmaz, yetki uyarısı vermez. Yetkisini alıp tarihi girerseniz Portföyüm'e geçer."}
+              </p>
+            </div>
+          )}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16 }}>
             <input
               value={query}
@@ -1387,6 +1427,8 @@ export function PropertyForm({
   // alanları doldurur (danışmanın yazdığı ezilmez); işlem türü ilandan gelir.
   // Ayrı "İlandan aktar" düğmesi formu baştan açtığı için sonradan yapıştırınca
   // seçilen mal sahibi vb. kayboluyordu.
+  // Yetki belgesi olmadan ilan verilemez (Taşınmaz Ticareti Yönetmeliği) - vitrin kilitli.
+  const hasAuth = !!(f.authorizationStart && Number(f.authorizationMonths) > 0);
   const [listingPasted, setListingPasted] = useState(null);
   const [showChecklist, setShowChecklist] = useState(false);
   const applyListingPaste = (text) => {
@@ -1541,7 +1583,7 @@ export function PropertyForm({
             },
             details: cleanDetails,
             checklist: f.checklist,
-            showcaseVisible: f.showcaseVisible,
+            showcaseVisible: f.showcaseVisible && hasAuth,
             officeShared: f.officeShared,
           },
           canSeePrivate
@@ -1926,13 +1968,19 @@ export function PropertyForm({
       >
         <input
           type="checkbox"
-          checked={f.showcaseVisible}
+          checked={f.showcaseVisible && hasAuth}
+          disabled={!hasAuth}
           onChange={(e) => setF((prev) => ({ ...prev, showcaseVisible: e.target.checked }))}
         />
         Vitrin sayfamda yayınla
+        {!hasAuth && (
+          <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
+            (yetki başlangıcı ve süresi girilince açılır)
+          </span>
+        )}
         <InfoTip text="Durumu Aktif veya Opsiyonlu olan ilan, Vitrin sayfanızın 'Portföyümüz' bölümünde fotoğraflarıyla görünür. Açık adres, ada/parsel, mal sahibi ve gizli bilgiler hiçbir zaman yayınlanmaz - sadece mahalle/ilçe görünür. İnternette ilan için EİDS yetkisi gerekir." />
       </label>
-      {showcaseLink && f.showcaseVisible && (
+      {showcaseLink && f.showcaseVisible && hasAuth && (
         <p style={{ fontSize: 12.5, margin: "-6px 0 12px" }}>
           <button
             type="button"
@@ -1950,7 +1998,7 @@ export function PropertyForm({
           </button>
         </p>
       )}
-      {f.showcaseVisible && f.eidsStatus !== "onaylandi" && (
+      {f.showcaseVisible && hasAuth && f.eidsStatus !== "onaylandi" && (
         <p
           style={{
             fontSize: 12,

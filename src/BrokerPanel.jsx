@@ -95,11 +95,10 @@ export function BrokerPanel({
         );
       const warnings = open.filter((p) => {
         const auth = authorizationStatus(p);
+        // Yetkisiz ev danışmanın müşteri için bulduğu evdir, uyarı değil.
+        if (!auth) return false;
         return (
-          !auth ||
-          auth.expired ||
-          (!auth.autoRenew && auth.daysLeft <= 30) ||
-          p.eidsStatus !== "onaylandi"
+          auth.expired || (!auth.autoRenew && auth.daysLeft <= 30) || p.eidsStatus !== "onaylandi"
         );
       });
       return {
@@ -216,7 +215,6 @@ export function BrokerPanel({
           {allWarnings.map(({ p, agent }) => {
             const auth = authorizationStatus(p);
             const reasons = [
-              !auth && "yetki sözleşmesi girilmemiş",
               auth?.expired && "yetki süresi dolmuş",
               auth &&
                 !auth.expired &&
