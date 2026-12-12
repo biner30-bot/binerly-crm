@@ -17,6 +17,10 @@ if (SENTRY_DSN && import.meta.env.PROD) {
       environment: "production",
       sendDefaultPii: false,
       tracesSampleRate: 0,
+      // Instagram/Facebook uygulama içi tarayıcısının sayfaya eklediği kendi
+      // betiğinin hataları - bizim kodumuz değil, düzeltilemez, raporu kirletiyor.
+      denyUrls: [/^iabjs:\/\//],
+      ignoreErrors: [/Java object is gone/],
     });
   });
 }
