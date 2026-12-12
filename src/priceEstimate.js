@@ -674,6 +674,10 @@ export const AVM_FACTOR_DEFAULTS = {
   // ölçülmüş değil, kullanıcının belirlediği başlangıç (büyük +%8, 1 Ara 2026).
   gardenNone: -4,
   gardenLarge: 8,
+  // Dairede yazılı bahçe kullanım hakkı ve tapulu eklenti - ölçülmüş değil,
+  // başlangıç varsayımı (12 Ara 2026). Eklenti konut değil, m²'si düşük değerlenir.
+  gardenUseRight: 5,
+  annexValuePercent: 30,
   rentDiscountPercent: 3,
   ...LAND_FACTOR_DEFAULTS,
 };
@@ -715,6 +719,8 @@ export const AVM_FACTOR_LABELS = {
   cornerPlot: "Köşe konum",
   gardenNone: "Müstakil/villa: bahçe yok / çok küçük",
   gardenLarge: "Müstakil/villa: büyük bahçe",
+  gardenUseRight: "Daire: yazılı bahçe kullanım hakkı",
+  annexValuePercent: "Tapulu eklenti m² değeri (konut m²'nin %'si)",
   rentDiscountPercent: "Kira ilanı pazarlık payı (%)",
   ...LAND_FACTOR_LABELS,
 };
@@ -768,6 +774,9 @@ function floorAdjustment(floor, totalFloors, f) {
 // realEstate.js'teki GARDEN_PROPERTY_TYPES ile aynı; api/ bu dosyayı Node'da
 // import ettiği için buradan uzantısız import yapılamıyor.
 const GARDEN_PROPERTY_TYPES = ["Müstakil Ev", "Villa"];
+const FLAT_PROPERTY_TYPES = ["Daire", "Rezidans", "Yazlık"];
+const GARDEN_USE_WRITTEN = "Tapuda / yönetim planında yazılı";
+const ANNEX_WRITTEN = "Tapuda eklenti olarak yazılı";
 
 const asList = (v) => (Array.isArray(v) ? v : v ? String(v).split(/,\s*/) : []);
 
@@ -843,6 +852,20 @@ export function featureAdjustments(subject, region, rawFactors, { forRent = fals
     if (d.garden === "Büyük") adj.push({ label: "Büyük bahçe", percent: f.gardenLarge });
     else if (d.garden === "Yok / çok küçük")
       adj.push({ label: "Bahçe yok / çok küçük", percent: f.gardenNone });
+  }
+  // Sadece yazılı hak değere girer; fiili kullanım kasıtlı olarak sıfır sayılır.
+  if (FLAT_PROPERTY_TYPES.includes(subject.propertyType)) {
+    if (d.garden_use === GARDEN_USE_WRITTEN)
+      adj.push({ label: "Bahçe kullanım hakkı (yazılı)", percent: f.gardenUseRight });
+    const annexM2 = Number(d.annex_m2) || 0;
+    if (d.annex === ANNEX_WRITTEN && annexM2 > 0 && area) {
+      const p = Math.min(20, (annexM2 * (Number(f.annexValuePercent) || 0)) / area);
+      if (p >= 0.5)
+        adj.push({
+          label: `Tapulu eklenti ${annexM2} m² (konut m² fiyatı × %${f.annexValuePercent})`,
+          percent: Math.round(p * 10) / 10,
+        });
+    }
   }
 
   // Piyasa kirası (boş teslim) tapu ve mevcut kiracıdan etkilenmez - sadece satışta.

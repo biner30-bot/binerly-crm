@@ -3,6 +3,7 @@
 // olduğunu ve fiyata en çok ne kadar etki edebileceğini söyler.
 import { AGE_BANDS, AVM_FACTOR_DEFAULTS, ageStats } from "./priceEstimate";
 import { isLandType, zoningClass } from "./landValue.js";
+import { ANNEX_WRITTEN, FLAT_PROPERTY_TYPES, GARDEN_USE_WRITTEN } from "./realEstate";
 
 const num = (v) => (v === "" || v == null || Number.isNaN(Number(v)) ? null : Number(v));
 const asList = (v) => (Array.isArray(v) ? v : v ? String(v).split(/,\s*/) : []);
@@ -329,6 +330,35 @@ export function subjectChecks({ subject, region, result, property, factors }) {
     });
   if (d.elevator === "Var" && totalFloors && totalFloors <= 2)
     warnings.push({ tone: "info", text: "2 katlı binada asansör var seçili - doğru mu?" });
+
+  if (FLAT_PROPERTY_TYPES.includes(subject.propertyType)) {
+    if (d.garden_use && d.garden_use !== "Yok" && d.garden_use !== GARDEN_USE_WRITTEN)
+      warnings.push({
+        tone: "warning",
+        text: 'Bahçe kullanımı tapuda / yönetim planında yazılı değil - değere katılmadı. Bahçe ortak alandır, diğer kat malikleri de hak iddia edebilir; alıcıya "bahçe kullanım hakkı" diye sunmayın.',
+      });
+    if (d.garden_use === GARDEN_USE_WRITTEN)
+      warnings.push({
+        tone: "info",
+        text: "Bahçe kullanım hakkını yönetim planı veya onaylı projeden görerek teyit edin - mülkiyet değil, kullanım hakkıdır.",
+      });
+    if (d.annex && d.annex !== "Yok" && d.annex !== ANNEX_WRITTEN)
+      warnings.push({
+        tone: "warning",
+        text: "Eklenti tapuda yazılı değil - değere katılmadı. Ortak alan olabilir; alıcıya daireye ait diye sunmayın.",
+      });
+    if (d.annex === ANNEX_WRITTEN) {
+      if (!num(d.annex_m2))
+        warnings.push({
+          tone: "warning",
+          text: "Tapulu eklentinin m²'si girilmedi - değere katılmadı.",
+        });
+      warnings.push({
+        tone: "info",
+        text: 'Eklenti (depo, garaj vb.) konut değildir. İçi yaşam alanına çevrilmiş olsa bile "1+0" veya ek daire diye pazarlamayın; imar cezası ve kredi ekspertizinde sorun çıkabilir.',
+      });
+    }
+  }
 
   // Bölge verisinin kapsamadığı daire: düzeltme dışarıdan tahmin edilir.
   const listings = (region?.listings || []).filter((l) => l.m2);

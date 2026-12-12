@@ -18,6 +18,8 @@ import { ageCoverage, bandForAge, pasteChecks, subjectChecks } from "./valuation
 import { marketClearingSignals, prospectSignalRecord, stampFirstSeen } from "./neighborhoodStats";
 import {
   GARDEN_PROPERTY_TYPES,
+  FLAT_PROPERTY_TYPES,
+  ANNEX_WRITTEN,
   PROPERTY_DETAIL_FIELDS,
   PROPERTY_TYPE_OPTIONS,
   ROOM_COUNT_OPTIONS,
@@ -354,6 +356,9 @@ function subjectFrom(p) {
       credit_eligible: d.credit_eligible || "",
       corner: d.corner || "",
       garden: d.garden || "",
+      garden_use: d.garden_use || "",
+      annex: d.annex || "",
+      annex_m2: d.annex_m2 ?? "",
       land_zoning: d.land_zoning || "",
       land_plan: d.land_plan || "",
       land_emsal: d.land_emsal ?? "",
@@ -1102,6 +1107,24 @@ function SubjectForm({ s, setS, regionPrices = [], missing = new Set(), hideLoca
             {GARDEN_PROPERTY_TYPES.includes(s.propertyType) &&
               select("garden", "Bahçe büyüklüğü", optionsFor("garden"), "0 1 160px")}
           </div>
+          {FLAT_PROPERTY_TYPES.includes(s.propertyType) && (
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+              {select("garden_use", "Bahçe kullanım hakkı", optionsFor("garden_use"), "1 1 220px")}
+              {select("annex", "Eklenti (depo, garaj vb.)", optionsFor("annex"), "1 1 220px")}
+              {s.details.annex === ANNEX_WRITTEN && (
+                <div style={{ flex: "0 1 110px" }}>
+                  {lbl("annex_m2", "Eklenti m²")}
+                  <input
+                    type="number"
+                    min="0"
+                    value={s.details.annex_m2 ?? ""}
+                    onChange={(e) => setD("annex_m2", e.target.value)}
+                    style={{ width: "100%" }}
+                  />
+                </div>
+              )}
+            </div>
+          )}
           <div className="val-subhead" style={{ margin: "10px 0 4px" }}>
             Tapu ve kullanım durumu
           </div>

@@ -28,6 +28,11 @@ export const ROOM_COUNT_OPTIONS = [
 import { LAND_DETAIL_OPTIONS, PLAN_OPTIONS, ZONING_OPTIONS } from "./landValue.js";
 
 export const GARDEN_PROPERTY_TYPES = ["Müstakil Ev", "Villa"];
+// Kat mülkiyetli tipler: bahçe ortak alandır, daireye ancak kullanım hakkı
+// bağlanabilir; depo/garaj gibi eklenti de bu tiplerde tapuya yazılır.
+export const FLAT_PROPERTY_TYPES = ["Daire", "Rezidans", "Yazlık"];
+export const GARDEN_USE_WRITTEN = "Tapuda / yönetim planında yazılı";
+export const ANNEX_WRITTEN = "Tapuda eklenti olarak yazılı";
 
 export const PROPERTY_TYPE_OPTIONS = [
   "Daire",
@@ -165,6 +170,31 @@ export const PROPERTY_DETAIL_FIELDS = [
     type: "select",
     options: ["Yok / çok küçük", "Normal", "Büyük"],
     types: GARDEN_PROPERTY_TYPES,
+  },
+  // Yazılı olmayan seçenekler değere katılmaz (priceEstimate.js) - fiili kullanım
+  // satıştan sonra diğer kat maliklerince geri istenebilir, alıcıya hak diye sunulamaz.
+  {
+    group: "bina",
+    key: "garden_use",
+    label: "Bahçe kullanım hakkı",
+    type: "select",
+    options: ["Yok", GARDEN_USE_WRITTEN, "Fiili kullanım (yazılı değil)"],
+    types: FLAT_PROPERTY_TYPES,
+  },
+  {
+    group: "bina",
+    key: "annex",
+    label: "Eklenti (depo, garaj vb.)",
+    type: "select",
+    options: ["Yok", ANNEX_WRITTEN, "Fiili kullanım (tapuda yok)"],
+    types: FLAT_PROPERTY_TYPES,
+  },
+  {
+    group: "bina",
+    key: "annex_m2",
+    label: "Eklenti m²",
+    type: "number",
+    types: FLAT_PROPERTY_TYPES,
   },
   // Arsa / tarla: piyasa analizi (landValue.js) bu alanlarla emsal seçer.
   {
